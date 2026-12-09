@@ -344,6 +344,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_phase4c import register
 
     register(sub, _add_task_args)
+    from .cli_mcp import register as register_mcp
+
+    register_mcp(sub)
     return parser
 
 

@@ -1,4 +1,4 @@
-# ai-orchestrator — Phase 4A + 4B
+# ai-orchestrator — Phase 4A + 4B + 4C + 4D
 
 A local, standard-library-only harness that lets **Claude Code** orchestrate
 **Cursor Agent CLI** and **Antigravity CLI** using your existing subscriptions,
@@ -13,14 +13,18 @@ with no API billing.
   breakers, local execution budgets, a safe bounded **execution coordinator** with a narrowly scoped
   analysis-only fallback, usage summaries and persistent task state. `execute` is a dry-run unless
   `--live`. See [docs/QUOTA_MANAGEMENT.md](docs/QUOTA_MANAGEMENT.md).
-* Not included: MCP registration, edit modes (no autonomous file editing), paid API fallback and
-  Claude headless execution (still disabled).
+* **Phase 4D** exposes the harness as a secure local **MCP server** (stdio, official SDK, isolated
+  environment) with eight tools, operator-controlled workspace allowlist and time-limited execution sessions,
+  a Claude Code `orchestrate` skill and registration scripts. See [docs/MCP_INTEGRATION.md](docs/MCP_INTEGRATION.md).
+* Not included: edit modes (no autonomous file editing), paid API fallback, Claude headless execution
+  (still disabled), and MCP task cancellation (unsupported, documented).
 
 - Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Capability matrix (observed): [docs/CAPABILITY_MATRIX.md](docs/CAPABILITY_MATRIX.md)
 - Routing usage (Phase 4B): [docs/ROUTING.md](docs/ROUTING.md)
 - Quota, circuit breakers, budgets, fallback (Phase 4C): [docs/QUOTA_MANAGEMENT.md](docs/QUOTA_MANAGEMENT.md)
-- Implementation reports: [Phase 4A](PHASE4A_IMPLEMENTATION_REPORT.md) · [Phase 4B](PHASE4B_IMPLEMENTATION_REPORT.md) · [Phase 4C](PHASE4C_IMPLEMENTATION_REPORT.md)
+- MCP server, authorization, registration (Phase 4D): [docs/MCP_INTEGRATION.md](docs/MCP_INTEGRATION.md)
+- Implementation reports: [Phase 4A](PHASE4A_IMPLEMENTATION_REPORT.md) · [Phase 4B](PHASE4B_IMPLEMENTATION_REPORT.md) · [Phase 4C](PHASE4C_IMPLEMENTATION_REPORT.md) · [Phase 4D](PHASE4D_IMPLEMENTATION_REPORT.md)
 
 ## Windows setup
 
@@ -58,6 +62,19 @@ python -m orchestrator validate-config [--project-config override.json]
 
 All commands print JSON (except `explain-route --text`). Exit codes: `0` ok, `1` warning/failure
 (routing: `APPROVAL_REQUIRED` / `NO_ELIGIBLE_PROVIDER`), `2` configuration error / invalid task.
+
+### MCP server (Phase 4D)
+
+The harness stays standard-library only; the MCP server needs the official SDK in an **isolated** environment:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup-mcp-env.ps1      # creates .venv-mcp (mcp==2.3.0, pinned)
+python -m orchestrator mcp-auth allow-workspace C:\path	oepo         # operator-only, interactive
+.\scriptsegister-mcp.ps1                                              # dry run; add -Apply to register (local scope)
+```
+
+Run the full suite with `.\.venv-mcp\Scripts\python.exe -m unittest discover -s tests -t .` (the protocol tests are
+skipped on interpreters without the SDK).
 
 ### Configuration
 

@@ -174,3 +174,26 @@ Invariants: stale/unknown quota is never unlimited; exhaustion is latched until 
 manual reset never override billing, quota or authorisation; fallback is analysis-only, recoverable-failure-only, max two
 attempts, unchanged-workspace-only; no paid API; no file editing; Claude headless disabled. See
 [QUOTA_MANAGEMENT.md](QUOTA_MANAGEMENT.md).
+
+
+---
+
+## Phase 4D — local MCP interface
+
+The harness is exposed to Claude Code over a stdio MCP server (`orchestrator/mcp_server`). The server owns
+no domain logic: it composes the existing Router, Coordinator, QuotaManager, CircuitStore, BudgetManager and
+TaskStateStore, rebuilding them per request so no quota/health/billing/authorization state is cached. Full
+description, threat model and limits: [MCP_INTEGRATION.md](MCP_INTEGRATION.md).
+
+| Module | Responsibility |
+|---|---|
+| `server.py`, `tools.py`, `schemas.py` | Protocol only (official `mcp` SDK, isolated environment): eight tools, strict input schemas, stdout reserved for JSON-RPC, logs to stderr |
+| `service.py` | Tool logic: status, models, quota, routing, dry-run/live delegation, task status, usage, cancel (unsupported). Standard-library only |
+| `authorization.py`, `store.py` | Operator-written allowlist and execution sessions (`mcp.db`); routing-decision records; idempotent delegation claims. Readable by tools, writable only by `mcp-auth` |
+| `workspace.py` | Windows-aware canonicalization (junctions, symlinks, UNC, traversal, case) and allowlist containment |
+| `response_formatter.py` | Redaction, explicit truncation, untrusted-worker-output framing, response budget |
+| `settings.py` + `config/mcp.json` | Output limits, decision TTL, session ceilings |
+| `cli_mcp.py` | Operator CLI `mcp-auth` (interactive confirmation for anything that widens authority) |
+
+Additive change to Phase 4C: `Coordinator.execute/plan/dry_run` accept optional `allowed_providers` and `max_attempts`
+that can only *narrow* the configured behaviour (used to bind an execution session). Defaults leave Phase 4C unchanged.

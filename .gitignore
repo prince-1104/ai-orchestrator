@@ -3,3 +3,5 @@ __pycache__/
 logs/
 runtime/
 config/orchestrator.local.json
+config/mcp.local.json
+.venv-mcp/

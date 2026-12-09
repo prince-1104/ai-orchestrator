@@ -187,7 +187,7 @@ class Coordinator:
     # ------------------------------------------------------------------ planning (steps 1-6)
     def plan(self, task_input: Any, *, approved: bool = False, refresh: bool = True, check_billing: bool = True,
              exclude: set[tuple[str, str]] | None = None, exclude_providers: set[str] | None = None,
-             task_id_for_budget: str | None = None) -> Plan:
+             task_id_for_budget: str | None = None, allowed_providers: set[str] | None = None) -> Plan:
         exclude, exclude_providers = exclude or set(), exclude_providers or set()
         # 1. validate
         try:
@@ -220,6 +220,8 @@ class Coordinator:
             reason = None
             if cand.provider == "claude_code":
                 reason = ("claude_headless_disabled", "Claude headless execution is disabled")
+            elif allowed_providers is not None and cand.provider not in allowed_providers:
+                reason = ("provider_not_authorized", "provider is outside the operator-authorized set")
             elif key in exclude or cand.provider in exclude_providers:
                 reason = ("already_attempted", "this provider/model failed or was already attempted for this task")
             elif cand.requires_approval and not approved:
@@ -264,9 +266,10 @@ class Coordinator:
 
     # ------------------------------------------------------------------ dry run
     def dry_run(self, task_input: Any, *, approved: bool = False, refresh: bool = True,
-                check_billing: bool = True) -> dict[str, Any]:
+                check_billing: bool = True, allowed_providers: set[str] | None = None) -> dict[str, Any]:
         """Everything the real run would decide; no inference, no reservation, no state written."""
-        plan = self.plan(task_input, approved=approved, refresh=refresh, check_billing=check_billing)
+        plan = self.plan(task_input, approved=approved, refresh=refresh, check_billing=check_billing,
+                         allowed_providers=allowed_providers)
         d = plan.decision
         selected = plan.candidates[0] if plan.candidates else None
         circuits = self.rt.circuits.status()
@@ -296,9 +299,13 @@ class Coordinator:
 
     # ------------------------------------------------------------------ execution
     def execute(self, task_input: Any, prompt: str | None = None, *, approved: bool = False,
-                refresh: bool = True) -> dict[str, Any]:
+                refresh: bool = True, allowed_providers: set[str] | None = None,
+                max_attempts: int | None = None) -> dict[str, Any]:
+        """``allowed_providers`` / ``max_attempts`` only ever *narrow* what the configuration permits
+        (used by the MCP layer to bind an operator authorization); None keeps the Phase 4C behaviour."""
         self._recover_interrupted()
-        plan = self.plan(task_input, approved=approved, refresh=refresh)
+        attempt_limit = self.max_attempts if max_attempts is None else min(self.max_attempts, max(1, max_attempts))
+        plan = self.plan(task_input, approved=approved, refresh=refresh, allowed_providers=allowed_providers)
         spec = plan.spec
         if not plan.can_execute:
             if spec is not None and plan.status != INVALID_TASK:
@@ -339,7 +346,7 @@ class Coordinator:
                 final = {"status": SUCCESS, "response": res["response"]}
                 break
             kind: FailureKind = res["kind"]
-            ok, why = self._may_fall_back(spec, kind, res, len(attempts), plan, approved)
+            ok, why = self._may_fall_back(spec, kind, res, len(attempts), plan, approved, attempt_limit)
             if not ok:
                 review = kind in (FailureKind.AMBIGUOUS_EXECUTION, FailureKind.WORKSPACE_MODIFIED)
                 final = {"status": REQUIRES_REVIEW if review else FAILED, "stop_reason": why,
@@ -349,7 +356,8 @@ class Coordinator:
             if kind == FailureKind.TRANSIENT_NETWORK_FAILURE:
                 excluded_providers.add(cand.provider)
             nxt = self.plan(spec, approved=approved, refresh=True, exclude=tried,
-                            exclude_providers=excluded_providers, task_id_for_budget=spec.task_id)
+                            exclude_providers=excluded_providers, task_id_for_budget=spec.task_id,
+                            allowed_providers=allowed_providers)
             cands = nxt.candidates
             if not nxt.can_execute:
                 final = {"status": FAILED, "failure_kind": kind.value,
@@ -442,7 +450,8 @@ class Coordinator:
 
     # ------------------------------------------------------------------ fallback policy
     def _may_fall_back(self, spec: TaskSpec, kind: FailureKind, res: dict[str, Any], attempts: int, plan: Plan,
-                       approved: bool) -> tuple[bool, str]:
+                       approved: bool, attempt_limit: int | None = None) -> tuple[bool, str]:
+        attempt_limit = self.max_attempts if attempt_limit is None else attempt_limit
         if kind == FailureKind.WORKSPACE_MODIFIED:
             return False, (f"{res['record']['workspace_changed_files']} file(s) changed during an analysis-only "
                            "attempt: possible unauthorized side effects; no fallback, operator review required")
@@ -462,8 +471,8 @@ class Coordinator:
             return False, f"{kind.value} is not a recoverable failure under the fallback policy"
         if not res["verifiable"]:
             return False, "workspace could not be fingerprinted, so it cannot be shown unchanged"
-        if attempts >= self.max_attempts:
-            return False, f"attempt limit reached ({self.max_attempts} provider attempts per logical task)"
+        if attempts >= attempt_limit:
+            return False, f"attempt limit reached ({attempt_limit} provider attempts per logical task)"
         if plan.decision is not None and plan.decision.approval_required and not approved:
             return False, "task was not approved for execution; fallback requires approval"
         return True, "recoverable failure on an approved analysis-only task"

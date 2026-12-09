@@ -1,0 +1,24 @@
+{
+  "_comment": "Phase 4D MCP server settings. Limits bound every MCP response. Authorization (workspace allowlist, execution sessions) is NOT configured here: it is operator state managed with `python -m orchestrator mcp-auth ...` and is not reachable from any MCP tool.",
+  "schema_version": 1,
+  "server": {
+    "live_execution_enabled": true,
+    "routing_decision_ttl_seconds": 600,
+    "execution_stale_seconds": 900
+  },
+  "limits": {
+    "max_result_chars": 6000,
+    "max_response_chars": 24000,
+    "max_list_items": 25,
+    "max_models_page_size": 25,
+    "max_models_offset": 1000,
+    "max_blockers": 20,
+    "max_task_status_attempts": 10,
+    "max_status_tasks": 10
+  },
+  "authorization": {
+    "default_session_minutes": 30,
+    "max_session_minutes": 120,
+    "max_session_attempts": 4
+  }
+}
