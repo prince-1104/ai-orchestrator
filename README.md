@@ -9,12 +9,18 @@ with no API billing.
 * **Phase 4B** adds deterministic, capability-aware **routing recommendations**: task
   classification input, a model capability registry, routing policies and routing CLI
   commands. Routing never executes anything or consumes quota.
-* Not included: MCP registration, edit modes and automatic fallback.
+* **Phase 4C** adds quota-group-aware routing, operator/live quota snapshots, persistent circuit
+  breakers, local execution budgets, a safe bounded **execution coordinator** with a narrowly scoped
+  analysis-only fallback, usage summaries and persistent task state. `execute` is a dry-run unless
+  `--live`. See [docs/QUOTA_MANAGEMENT.md](docs/QUOTA_MANAGEMENT.md).
+* Not included: MCP registration, edit modes (no autonomous file editing), paid API fallback and
+  Claude headless execution (still disabled).
 
 - Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Capability matrix (observed): [docs/CAPABILITY_MATRIX.md](docs/CAPABILITY_MATRIX.md)
 - Routing usage (Phase 4B): [docs/ROUTING.md](docs/ROUTING.md)
-- Implementation reports: [Phase 4A](PHASE4A_IMPLEMENTATION_REPORT.md) · [Phase 4B](PHASE4B_IMPLEMENTATION_REPORT.md)
+- Quota, circuit breakers, budgets, fallback (Phase 4C): [docs/QUOTA_MANAGEMENT.md](docs/QUOTA_MANAGEMENT.md)
+- Implementation reports: [Phase 4A](PHASE4A_IMPLEMENTATION_REPORT.md) · [Phase 4B](PHASE4B_IMPLEMENTATION_REPORT.md) · [Phase 4C](PHASE4C_IMPLEMENTATION_REPORT.md)
 
 ## Windows setup
 
@@ -77,13 +83,23 @@ Copy-Item config\orchestrator.example.json config\orchestrator.local.json
 | `providers.claude_code.headless_execution_enabled` | `false` by default. Keep it that way and use native Claude Code subagents. |
 | `routing.registry_path` / `routing.policies_path` | Phase 4B model registry and routing policies (default `config/model_registry.json`, `config/routing_policies.json`). See [docs/ROUTING.md](docs/ROUTING.md). |
 
+Phase 4C (`--format text` gives readable output; `execute` is a dry-run unless `--live`):
+
+```powershell
+python -m orchestrator quota import --file examples/cursor_snapshot_2026-12-09.json
+python -m orchestrator quota status            # also reads `agy usage --json` (no model invoked)
+python -m orchestrator quota set --group cursor_first_party --window monthly --used 54 --reset-date 2026-12-18
+python -m orchestrator execute --task task.json          # dry-run: selection, evidence, fallbacks, budgets
+python -m orchestrator circuit status ; python -m orchestrator usage summary
+```
+
 ### Tests
 
 ```powershell
 python -m unittest discover -s tests -t .
 ```
 
-133 tests (68 Phase 4A + 65 Phase 4B). They use a fake provider CLI (`tests/fakes/fake_cli.py`) and the real `--help` texts
+244 tests (68 Phase 4A + 65 Phase 4B + 111 Phase 4C). They use a fake provider CLI (`tests/fakes/fake_cli.py`) and the real `--help` texts
 captured as fixtures, plus mocked model registries and quota snapshots for routing, so
 **no subscription quota is used**.
 

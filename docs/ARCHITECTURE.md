@@ -148,4 +148,29 @@ things: do the task directly, delegate it to a specific provider/model/effort, o
 * High-risk and critical policies never substitute a model because of quota without approval.
 * Claude headless is never routed, even if the 4A `headless_execution_enabled` flag is turned on.
 * Project overrides cannot weaken global restrictions.
-* No automatic fallback. No edit-mode delegation.
+* The router itself never falls back and never edits (Phase 4C: fallback exists only in the coordinator, below).
+
+## Phase 4C - quota, resilience and safe execution
+
+```
+ CLI (cli_phase4c.py) -> Coordinator -> Router(+QuotaGate, CircuitGate) -> adapters (Phase 4A)
+                              |              |-> QuotaManager -> StateDB (SQLite, runtime/)
+                              |-> BudgetManager (atomic reservations)   CircuitStore (persistent)
+                              |-> TaskStateStore (resumable task state) usage.py (summaries)
+```
+
+| Module | Responsibility |
+| --- | --- |
+| `clock.py` | injectable clock (`SystemClock`, `FakeClock`) |
+| `state.py` | SQLite state (`BEGIN IMMEDIATE` writers, WAL): snapshots, latches, circuits, reservations, attempts, task state, facts |
+| `quota/config.py`, `quota/reset.py`, `quota/manager.py` | group/window structure, calendar reset math, snapshots, freshness, exhaustion latch, live refresh |
+| `routing/quota_gate.py` | per-model assessment across *all* its quota groups; bands; unknown/stale/ambiguous-Auto handling |
+| `failures.py`, `circuit.py` | failure taxonomy; CLOSED/OPEN/HALF_OPEN breakers at provider, group and model scope |
+| `budget.py` | local budgets, atomic reservations, stale-reservation/crash recovery |
+| `coordinator.py` | plan (dry-run) and execute: validate -> workspace -> quota -> billing -> budgets -> candidates -> reserve -> execute -> record -> health -> fallback |
+| `taskstate.py`, `usage.py` | resumable task state (references only); usage summaries |
+
+Invariants: stale/unknown quota is never unlimited; exhaustion is latched until newer evidence; cooldown, reset date and
+manual reset never override billing, quota or authorisation; fallback is analysis-only, recoverable-failure-only, max two
+attempts, unchanged-workspace-only; no paid API; no file editing; Claude headless disabled. See
+[QUOTA_MANAGEMENT.md](QUOTA_MANAGEMENT.md).

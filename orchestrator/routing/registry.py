@@ -31,8 +31,15 @@ EFFORT_CONTROLS = ("flag", "none")
 QUOTA_VISIBILITY = ("live", "none")
 PROVIDER_KEYS = {"routable", "not_routable_reason", "execution_modes", "effort_control", "effort_flag",
                  "effort_values", "quota_visibility", "notes"}
+CONSUMPTION_POLICIES = ("shared_group", "depends_on_routing_mode", "unknown")
+BILLING_CLASSES = ("first_party", "third_party", "provider_subscription", "routing_ambiguous", "unknown")
+ROUTING_MODES = ("explicit", "auto_cost", "auto_balance", "auto_intelligence", "auto_unspecified")
+MODEL_VISIBILITY = ("reported", "not_reported", "unknown")
 MODEL_KEYS = {"provider", "model_id", "display_name", "capability_tags", "relative_cost_tier", "supported_efforts",
-              "enabled", "subscription_eligibility", "eligibility_evidence", "availability", "assessment", "notes"}
+              "enabled", "subscription_eligibility", "eligibility_evidence", "availability", "assessment", "notes",
+              # Phase 4C
+              "quota_group_ids", "quota_consumption_policy", "billing_class", "evidence_timestamp",
+              "supported_routing_modes", "verified_first_party_modes", "actual_model_visibility"}
 
 
 @dataclass(frozen=True)
@@ -73,6 +80,14 @@ class ModelRecord:
     discovered_label: str | None = None
     discovered_effort_values: tuple[str, ...] | None = None
     notes: str = ""
+    # -- Phase 4C quota-group awareness (configured; unknown by default) ---------
+    quota_group_ids: tuple[str, ...] = ()
+    quota_consumption_policy: str = "unknown"
+    billing_class: str = "unknown"
+    evidence_timestamp: str | None = None
+    supported_routing_modes: tuple[str, ...] = ("explicit",)
+    verified_first_party_modes: tuple[str, ...] = ()
+    actual_model_visibility: str = "unknown"
 
     @property
     def key(self) -> str:
@@ -91,6 +106,13 @@ class ModelRecord:
                 "subscription_eligibility": self.subscription_eligibility,
                 "eligibility_evidence": self.eligibility_evidence,
                 "assessment": self.assessment,
+                "quota_group_ids": list(self.quota_group_ids),
+                "quota_consumption_policy": self.quota_consumption_policy,
+                "billing_class": self.billing_class,
+                "evidence_timestamp": self.evidence_timestamp,
+                "supported_routing_modes": list(self.supported_routing_modes),
+                "verified_first_party_modes": list(self.verified_first_party_modes),
+                "actual_model_visibility": self.actual_model_visibility,
             },
             "discovered": {
                 "availability_status": self.availability_status,
@@ -110,6 +132,8 @@ class ModelRegistry:
     verified_at: str | None = None
     source: str | None = None
     discovery: dict[str, Any] = field(default_factory=dict)
+    # Phase 4C: when true every model's quota_group_ids are enforced by the quota gate.
+    quota_groups_enforced: bool = False
 
     def get(self, provider: str, model_id: str) -> ModelRecord | None:
         return next((m for m in self.models if m.provider == provider and m.model_id == model_id), None)
@@ -138,7 +162,8 @@ def parse_registry(raw: Any, capability_vocabulary: tuple[str, ...], cost_tiers:
                    source: str | None = None) -> ModelRegistry:
     _req(isinstance(raw, dict), "model registry root must be a JSON object")
     _req(raw.get("schema_version") == 1, "model registry schema_version must be 1")
-    unknown = sorted(set(raw) - {"schema_version", "_comment", "verified_at", "providers", "models"})
+    unknown = sorted(set(raw) - {"schema_version", "_comment", "verified_at", "providers", "models",
+                              "quota_groups_enforced"})
     _req(not unknown, f"model registry has unknown keys {unknown}")
 
     praw = raw.get("providers")
@@ -217,6 +242,25 @@ def parse_registry(raw: Any, capability_vocabulary: tuple[str, ...], cost_tiers:
              f"{where}.availability.status must be one of {AVAILABILITY}")
         assessment = m.get("assessment", {})
         _req(isinstance(assessment, dict), f"{where}.assessment must be an object")
+        gids = m.get("quota_group_ids", [])
+        _req(isinstance(gids, list) and all(isinstance(g, str) and g for g in gids) and len(set(gids)) == len(gids),
+             f"{where}.quota_group_ids must be a list of unique quota group ids")
+        policy = m.get("quota_consumption_policy", "unknown")
+        _req(policy in CONSUMPTION_POLICIES, f"{where}.quota_consumption_policy must be one of {CONSUMPTION_POLICIES}")
+        bclass = m.get("billing_class", "unknown")
+        _req(bclass in BILLING_CLASSES, f"{where}.billing_class must be one of {BILLING_CLASSES}")
+        rmodes = m.get("supported_routing_modes", ["explicit"])
+        _req(isinstance(rmodes, list) and rmodes and set(rmodes) <= set(ROUTING_MODES),
+             f"{where}.supported_routing_modes must be a non-empty list within {ROUTING_MODES}")
+        vmodes = m.get("verified_first_party_modes", [])
+        _req(isinstance(vmodes, list) and set(vmodes) <= set(rmodes),
+             f"{where}.verified_first_party_modes must be a subset of supported_routing_modes")
+        vis = m.get("actual_model_visibility", "unknown")
+        _req(vis in MODEL_VISIBILITY, f"{where}.actual_model_visibility must be one of {MODEL_VISIBILITY}")
+        ets = m.get("evidence_timestamp")
+        _req(ets is None or (isinstance(ets, str) and ets.strip()), f"{where}.evidence_timestamp must be a string")
+        if policy == "shared_group":
+            _req(bool(gids), f"{where}: quota_consumption_policy 'shared_group' requires quota_group_ids")
         models.append(ModelRecord(
             provider=prov, model_id=mid, display_name=str(m.get("display_name") or mid),
             capability_tags=tuple(sorted(set(tags))), relative_cost_tier=tier,
@@ -225,8 +269,14 @@ def parse_registry(raw: Any, capability_vocabulary: tuple[str, ...], cost_tiers:
             availability_status=av["status"],
             availability_source=f"registry snapshot ({av.get('source', 'unspecified')}, {av.get('checked', 'undated')})",
             discovered_label=av.get("label"), notes=str(m.get("notes", "")),
+            quota_group_ids=tuple(gids), quota_consumption_policy=policy, billing_class=bclass,
+            evidence_timestamp=ets, supported_routing_modes=tuple(rmodes), verified_first_party_modes=tuple(vmodes),
+            actual_model_visibility=vis,
         ))
-    return ModelRegistry(providers=providers, models=models, verified_at=raw.get("verified_at"), source=source)
+    enforced = raw.get("quota_groups_enforced", False)
+    _req(isinstance(enforced, bool), "registry.quota_groups_enforced must be boolean")
+    return ModelRegistry(providers=providers, models=models, verified_at=raw.get("verified_at"), source=source,
+                         quota_groups_enforced=enforced)
 
 
 def load_registry(path: str | Path, capability_vocabulary: tuple[str, ...], cost_tiers: tuple[str, ...]) -> ModelRegistry:
@@ -264,7 +314,7 @@ def apply_discovery(registry: ModelRegistry, observed: dict[str, dict[str, Any]]
         models.append(replace(m, availability_status=status, availability_source=src, discovered_label=label,
                               discovered_effort_values=tuple(efforts) if efforts is not None else None))
     out = ModelRegistry(providers=registry.providers, models=models, verified_at=registry.verified_at,
-                        source=registry.source)
+                        source=registry.source, quota_groups_enforced=registry.quota_groups_enforced)
     out.discovery = {p: {k: v for k, v in o.items() if k != "model_ids"} | {
         "model_count": len(o["model_ids"]) if isinstance(o.get("model_ids"), dict) else "cannot list"}
         for p, o in observed.items()}

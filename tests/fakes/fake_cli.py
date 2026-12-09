@@ -66,6 +66,12 @@ def handle_exec(flavor: str, scenario: str, record_path: str) -> int:
     if scenario == "quota":
         err("Error: You have exceeded your usage limit for this period (HTTP 429).\n")
         return 1
+    if scenario == "transient":
+        err("Error: connect ECONNRESET 203.0.113.5:443 (network error, please retry)\n")
+        return 1
+    if scenario == "permission":
+        err("Error: EACCES: permission denied, open 'secret.txt'\n")
+        return 1
     if scenario == "invalid_model":
         err("Error: Unknown model 'does-not-exist'.\n")
         return 1
@@ -99,6 +105,9 @@ def handle_exec(flavor: str, scenario: str, record_path: str) -> int:
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")  # real CLIs emit UTF-8
     flavor, scenario, record_path, *args = sys.argv[1:]
+    extra_models = flavor == "cursorx"   # Phase 4C tests: a Cursor CLI that lists more model ids
+    if extra_models:
+        flavor = "cursor"
     stdin_text = None
     if flavor == "claude" and ("--print" in args or "-p" in args):
         stdin_text = sys.stdin.read()
@@ -129,7 +138,9 @@ def main() -> int:
                 time.sleep(120)
             return 0
         if args[:1] == ["models"]:
-            out("Available models\n\nauto - Auto (default)\ncomposer-2.5 - Composer 2.5\n"
+            more = ("cursor-grok-4.6-medium - Grok 4.6 Medium\ngpt-5.3-codex - Codex 5.3\n"
+                    if extra_models else "")
+            out("Available models\n\nauto - Auto (default)\ncomposer-2.5 - Composer 2.5\n" + more +
                 "grok-4.7-low-fast - Grok 4.7 Low Fast​​\n\nTip: use --model <id>\n")
             return 0
     if flavor == "agy":

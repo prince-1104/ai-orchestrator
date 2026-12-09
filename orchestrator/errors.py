@@ -21,6 +21,11 @@ class ErrorCategory(str, Enum):
     BUSY = "concurrency_limit"
     CONFIG = "config_error"
     PROVIDER_ERROR = "provider_error"
+    # Phase 4C
+    TRANSIENT_NETWORK = "transient_network_failure"
+    PERMISSION_DENIED = "permission_denied"
+    AMBIGUOUS_EXECUTION = "ambiguous_execution"
+    WORKSPACE_MODIFIED = "workspace_modified"
 
 
 class OrchestratorError(Exception):

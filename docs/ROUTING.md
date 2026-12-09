@@ -194,10 +194,16 @@ The router gives `APPROVAL_REQUIRED` for any keyword-classified task that is not
 and trivial/simple. The orchestrator must confirm the classification, then set
 `classification_source` to `orchestrator`.
 
-## 7. Phase 4C extension points (not active)
+## 7. Phase 4C (implemented)
+
+Phase 4C activates both hooks below when the registry sets `quota_groups_enforced` (the shipped registry does): the router
+consults `QuotaGate` (quota groups, bands, freshness, ambiguous Auto) and `CircuitGate` (persistent breakers), and exposes
+`ordered_candidates` and `quota_groups` in the decision. `route` stays recommendation-only. See
+[QUOTA_MANAGEMENT.md](QUOTA_MANAGEMENT.md). The text below describes the original 4B extension points.
 
 * `routing/quota.py`:
   * `QuotaSource`: implement a manual-snapshot source with reset timestamps.
   * `ProviderStateGate`: implement cooldowns and circuit breakers. The engine already
     rejects a candidate whose gate returns a reason (`provider_state_blocked`).
-* No automatic fallback exists. `blockers[].fallback` is always `"none: automatic fallback is disabled"`.
+* The router never falls back: `blockers[].fallback` is always `"none: automatic fallback is disabled"`. (Phase 4C's
+  analysis-only fallback lives in the coordinator, not the router.)

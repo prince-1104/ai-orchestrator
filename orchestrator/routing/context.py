@@ -58,7 +58,11 @@ def discover_live(config: Config, registry: ModelRegistry, adapters: dict[str, A
 
 
 def build_router(config: Config, project_override: str | None = None, discover: bool = False,
-                 live_quota: bool = False, quota_source: QuotaSource | None = None) -> Router:
+                 live_quota: bool = False, quota_source: QuotaSource | None = None,
+                 runtime: Any | None = None) -> Router:
+    """``runtime`` (a :class:`orchestrator.runtime.Runtime`) activates quota-group, circuit-breaker
+    and calendar-reset awareness. It is only consulted when the registry declares
+    ``quota_groups_enforced``; legacy registries keep the Phase 4B behaviour exactly."""
     policies, registry = load_routing(config, project_override)
     adapters: dict[str, Any] = {}
     if discover or live_quota:
@@ -71,13 +75,47 @@ def build_router(config: Config, project_override: str | None = None, discover: 
     if quota_source is None:
         quota_source = (LiveAdapterQuotaSource(adapters, log_summary)
                         if live_quota else UnknownQuotaSource(log_summary))
-    return Router(registry, policies, HarnessView.from_config(config), quota_source=quota_source)
+    gate = state_gate = None
+    if runtime is not None and registry.quota_groups_enforced:
+        from ..circuit import CircuitGate
+        from .quota_gate import QuotaGate
+
+        if live_quota:
+            for provider in sorted(registry.providers):
+                runtime.quota.refresh_live(provider)
+        gate, state_gate = QuotaGate(runtime.quota), CircuitGate(runtime.circuits, registry)
+    return Router(registry, policies, HarnessView.from_config(config), quota_source=quota_source,
+                  state_gate=state_gate, quota_gate=gate)
 
 
 def cross_check(config: Config, policies: RoutingPolicies, registry: ModelRegistry) -> dict[str, list[str]]:
     """Consistency between the registry, policies and the Phase 4A harness config."""
     errors: list[str] = []
     warnings: list[str] = []
+    if registry.quota_groups_enforced:
+        from ..quota.config import load_quota_config
+
+        try:
+            qc = load_quota_config(config.quota_config_path)
+        except ConfigError as exc:
+            errors.append(f"quota config: {exc}")
+            qc = None
+        if qc is not None:
+            for m in registry.models:
+                for gid in m.quota_group_ids:
+                    g = qc.groups.get(gid)
+                    if g is None:
+                        errors.append(f"{m.key} references unknown quota group {gid!r}")
+                    elif not g.agent_capacity:
+                        errors.append(f"{m.key} lists quota group {gid} which is {g.kind}, not agent capacity")
+                    elif g.provider != m.provider:
+                        errors.append(f"{m.key} lists quota group {gid} owned by provider {g.provider}")
+                if m.enabled and not m.quota_group_ids:
+                    warnings.append(f"{m.key} declares no quota groups; its quota is unknown (bounded execution "
+                                    "needs confirmed overage protection)")
+                if m.quota_consumption_policy == "depends_on_routing_mode" and m.verified_first_party_modes:
+                    warnings.append(f"{m.key} lists verified first-party modes, but the coordinator can only "
+                                    "request 'auto_unspecified'")
     harness = HarnessView.from_config(config)
     keys = {m.key for m in registry.models}
     for m in registry.models:

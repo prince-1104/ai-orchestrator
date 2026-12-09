@@ -1,8 +1,11 @@
 """Routing policies: loading, validation, selection and project-level overrides.
 
-Global guarantees (subscription-only, confirmed eligibility, no automatic fallback,
-no autonomous edits, no Claude headless routing) are fixed values: any other value
-makes the file invalid. Project overrides may only *tighten* policy; every key that
+Global guarantees (subscription-only, confirmed eligibility, no autonomous edits, no
+Claude headless routing) are fixed values: any other value makes the file invalid.
+``automatic_fallback: false`` remains fixed too and means *the router itself never falls
+back* (it only recommends). Phase 4C migrates the old blanket no-fallback rule into a
+separate, narrowly scoped, globally enforced analysis-only fallback policy that lives in the
+coordinator configuration (``coordinator.fallback``), not here. Project overrides may only *tighten* policy; every key that
 could weaken it is rejected with an explicit error instead of being ignored.
 """
 
@@ -52,6 +55,13 @@ OVERRIDE_FORBIDDEN = {
     "evaluation_order": "policy selection order is global",
     "approval": "approval rules are global; projects may only add requires_approval to a policy",
     "direct_execution": "direct-execution rules are global",
+    # Phase 4C: execution safety is global; a project can never weaken it.
+    "fallback": "the analysis-only fallback policy is global and cannot be changed by a project",
+    "coordinator": "coordinator/fallback safety settings are global and cannot be changed by a project",
+    "budgets": "local execution budgets are global and cannot be changed by a project",
+    "circuit_breaker": "circuit-breaker settings are global and cannot be changed by a project",
+    "quota_groups": "quota group definitions and snapshots are global/operator-owned, not project settings",
+    "automatic_fallback": "fallback is governed by the global analysis-only fallback policy",
 }
 
 

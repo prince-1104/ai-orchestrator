@@ -25,10 +25,11 @@ from typing import Any
 from ..config import Config
 from .policy import Policy, RoutingPolicies
 from .quota import NoProviderStateGate, ProviderStateGate, QuotaSource, UnknownQuotaSource
+from .quota_gate import BAND_ORDER, QuotaAssessment, QuotaGate
 from .registry import ModelRecord, ModelRegistry
 from .schema import RISK_LEVELS, TaskSpec, TaskValidationError, rank
 
-ROUTER_VERSION = "4b.1"
+ROUTER_VERSION = "4c.1"
 
 DIRECT_EXECUTION = "DIRECT_EXECUTION"
 DELEGATE = "DELEGATE"
@@ -44,6 +45,7 @@ STAGE_ELIGIBILITY = "5_subscription_eligibility"
 STAGE_COMPAT = "6_effort_and_mode"
 STAGE_COST = "7_cost_tier"
 STAGE_QUOTA = "9_quota"
+STAGE_CIRCUIT = "3_provider_availability"
 
 
 @dataclass(frozen=True)
@@ -85,6 +87,10 @@ class RoutingDecision:
     effective_requirements: dict[str, Any] = field(default_factory=dict)
     validation_errors: list[str] = field(default_factory=list)
     trace: list[dict[str, Any]] = field(default_factory=list)
+    # Phase 4C: every viable candidate in rank order (selected first) plus quota-group evidence.
+    ordered_candidates: list[dict[str, Any]] = field(default_factory=list)
+    quota_groups: dict[str, Any] = field(default_factory=dict)
+    importance: str | None = None
 
     def to_dict(self, include_trace: bool = False) -> dict[str, Any]:
         d = {
@@ -107,6 +113,10 @@ class RoutingDecision:
             "effective_requirements": self.effective_requirements,
             "executed": False,
         }
+        if self.ordered_candidates or self.quota_groups:
+            d["ordered_candidates"] = self.ordered_candidates
+            d["quota_groups"] = self.quota_groups
+            d["importance"] = self.importance
         if self.validation_errors:
             d["validation_errors"] = self.validation_errors
         if include_trace:
@@ -119,6 +129,7 @@ class _Candidate:
     model: ModelRecord
     reasons: list[dict[str, str]] = field(default_factory=list)
     effort: dict[str, Any] | None = None
+    assessment: QuotaAssessment | None = None
 
     def reject(self, stage: str, code: str, detail: str) -> None:
         self.reasons.append({"stage": stage, "code": code, "detail": detail})
@@ -128,19 +139,24 @@ class _Candidate:
         return not self.reasons
 
     def summary(self) -> dict[str, Any]:
-        return {"provider": self.model.provider, "model": self.model.model_id,
-                "cost_tier": self.model.relative_cost_tier, "capabilities": list(self.model.capability_tags),
-                "effort": self.effort}
+        d = {"provider": self.model.provider, "model": self.model.model_id,
+             "cost_tier": self.model.relative_cost_tier, "capabilities": list(self.model.capability_tags),
+             "effort": self.effort}
+        if self.assessment is not None:
+            d["quota"] = self.assessment.to_dict()
+        return d
 
 
 class Router:
     def __init__(self, registry: ModelRegistry, policies: RoutingPolicies, harness: HarnessView,
-                 quota_source: QuotaSource | None = None, state_gate: ProviderStateGate | None = None):
+                 quota_source: QuotaSource | None = None, state_gate: ProviderStateGate | None = None,
+                 quota_gate: QuotaGate | None = None):
         self.registry = registry
         self.policies = policies
         self.harness = harness
         self.quota_source = quota_source or UnknownQuotaSource()
         self.state_gate = state_gate or NoProviderStateGate()
+        self.quota_gate = quota_gate
 
     # ------------------------------------------------------------------
     def route(self, task: TaskSpec | dict[str, Any]) -> RoutingDecision:
@@ -206,42 +222,56 @@ class Router:
             return d
 
         # 3–6. Evaluate every registry model against every hard filter ----------------------
-        quota = {p: self.quota_source.snapshot(p) for p in sorted(self.registry.providers)}
+        important = self._important(task, policy)
+        d.importance = "important" if important else "routine"
+        if self.quota_gate is not None:
+            quota = {p: self.quota_gate.provider_summary(p) for p in sorted(self.registry.providers)}
+        else:
+            quota = {p: self.quota_source.snapshot(p) for p in sorted(self.registry.providers)}
+            for p, q in quota.items():
+                if q.get("status") != "known" and self._provider_has_enabled_models(p):
+                    d.warnings.append(f"remaining quota for {p} is unknown; it was not estimated")
         d.quota_information = quota
-        for p, q in quota.items():
-            if q.get("status") != "known" and self._provider_has_enabled_models(p):
-                d.warnings.append(f"remaining quota for {p} is unknown; it was not estimated")
 
         candidates = [self._evaluate(m, task, policy, required, effort) for m in self._ordered_models()]
         eligible = [c for c in candidates if c.eligible]
         trace.append({"step": "3-7", "name": "filter_candidates",
                       "evaluated": len(candidates), "eligible": [c.model.key for c in eligible]})
 
+        # 9. Quota (evaluated for EVERY eligible candidate so fallbacks are ordered and checked too)
+        threshold = self.policies.quota["min_remaining_fraction"]
+        quota_skipped: list[_Candidate] = []
+        if self.quota_gate is not None:
+            for c in eligible:
+                a = self.quota_gate.assess(c.model, important)
+                c.assessment = a
+                if a.blocked:
+                    c.reject(STAGE_QUOTA, a.code or "quota_blocked", a.detail)
+                    quota_skipped.append(c)
+            d.quota_groups = {g: st for g, st in self._group_states(eligible).items()}
+        else:
+            for c in eligible:
+                q = quota.get(c.model.provider, {})
+                if q.get("status") == "known" and (q.get("exhausted") or q.get("min_remaining_fraction", 1) < threshold):
+                    c.reject(STAGE_QUOTA, "quota_below_threshold",
+                             f"known remaining quota {q.get('min_remaining_fraction')} is below the "
+                             f"threshold {threshold}")
+                    quota_skipped.append(c)
+        viable = [c for c in eligible if c.eligible]
+        quota_skipped.sort(key=lambda c: self._rank_key(c, task, policy))
+
         # Preferences that could not be honoured are reported, never forced.
         self._report_preferences(task, candidates, d)
 
-        # 7–8. Rank: task preference → lowest cost tier → provider preference → stable key
-        eligible.sort(key=lambda c: self._rank_key(c, task, policy))
-        trace.append({"step": "7-8", "name": "rank", "order": [c.model.key for c in eligible],
-                      "provider_preferences": list(policy.provider_preferences or self.policies.provider_preferences)})
-
-        # 9. Quota ----------------------------------------------------------------------------
-        selected: _Candidate | None = None
-        quota_skipped: list[_Candidate] = []
-        threshold = self.policies.quota["min_remaining_fraction"]
-        for c in eligible:
-            q = quota.get(c.model.provider, {})
-            if q.get("status") == "known" and (q.get("exhausted") or q.get("min_remaining_fraction", 1) < threshold):
-                c.reject(STAGE_QUOTA, "quota_below_threshold",
-                         f"known remaining quota {q.get('min_remaining_fraction')} is below the "
-                         f"threshold {threshold}")
-                quota_skipped.append(c)
-                continue
-            selected = c
-            break
-        trace.append({"step": 9, "name": "quota", "threshold": threshold,
-                      "skipped_for_quota": [c.model.key for c in quota_skipped],
-                      "statuses": {p: q.get("status") for p, q in quota.items()}})
+        # 7–8. Rank: task preference → quota penalty → lowest cost tier → capacity band → provider preference
+        viable.sort(key=lambda c: self._rank_key(c, task, policy))
+        trace.append({"step": "7-9", "name": "rank_and_quota", "order": [c.model.key for c in viable],
+                      "provider_preferences": list(policy.provider_preferences or self.policies.provider_preferences),
+                      "threshold": threshold, "skipped_for_quota": [c.model.key for c in quota_skipped],
+                      "importance": d.importance, "statuses": {p: q.get("status") for p, q in quota.items()}})
+        selected = viable[0] if viable else None
+        d.ordered_candidates = [{**c.summary(), "rank": i + 1} for i, c in enumerate(viable)]
+        eligible = viable
 
         rejected = [c for c in candidates if not c.eligible]
         d.rejected_candidates = [{"provider": c.model.provider, "model": c.model.model_id,
@@ -263,6 +293,13 @@ class Router:
         d.selection_reasons = self._selection_reasons(selected, task, policy, required, eligible)
         d.alternative_candidates = [c.summary() for c in eligible if c is not selected and c.eligible]
 
+        if selected.assessment is not None:
+            for note in ([selected.assessment.approval_reason] if selected.assessment.requires_approval else []):
+                d.approval_reasons.append(note)
+                d.approval_required = True
+            if selected.assessment.unknown_quota:
+                d.warnings.append(f"quota for {selected.model.key} is unknown: execution is bounded by the "
+                                  "conservative unknown-quota request budget")
         if quota_skipped and policy.no_quota_downgrade:
             d.approval_reasons.append(
                 f"policy {policy.name} forbids silent quota-driven substitution: preferred candidate(s) "
@@ -280,6 +317,19 @@ class Router:
         return d
 
     # ------------------------------------------------------------------
+    def _important(self, task: TaskSpec, policy: Policy) -> bool:
+        """Important work may use capacity that is reserved from routine delegation."""
+        return (policy.no_quota_downgrade or task.risk_level in ("high", "critical")
+                or task.complexity in ("complex", "critical"))
+
+    def _group_states(self, candidates: list["_Candidate"]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for c in candidates:
+            if c.assessment:
+                for summary in c.assessment.group_summaries:
+                    out.setdefault(summary["quota_group"], summary)
+        return out
+
     def _ordered_models(self) -> list[ModelRecord]:
         return sorted(self.registry.models, key=lambda m: (m.provider, m.model_id))
 
@@ -403,10 +453,14 @@ class Router:
     def _rank_key(self, c: _Candidate, task: TaskSpec, policy: Policy) -> tuple:
         prefs = list(policy.provider_preferences or self.policies.provider_preferences)
         m = c.model
+        a = c.assessment
         return (
+            a.penalty if a and a.penalty >= 2 else 0,   # unverified quota outranks even task preferences
             0 if task.preferred_model and m.model_id == task.preferred_model else 1,
             0 if task.preferred_provider and m.provider == task.preferred_provider else 1,
+            a.penalty if a else 0,      # verified quota before unknown, unknown before stale
             self.policies.cost_rank(m.relative_cost_tier),
+            BAND_ORDER[a.band] if a else 0,   # more remaining capacity first within a cost tier
             prefs.index(m.provider) if m.provider in prefs else len(prefs),
             m.provider, m.model_id,
         )

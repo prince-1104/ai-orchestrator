@@ -4,6 +4,8 @@ Phase 4A: doctor, providers, models, usage, smoke-test.
 Phase 4B (routing; never invokes a model): classify, route, explain-route,
 routing-policy, validate-config.
 
+Phase 4C (see cli_phase4c.py): quota, health, circuit, execute, usage summary, task-state.
+
 All output is JSON on stdout, redacted. Exit codes: 0 ok, 1 warnings/failures (for
 routing: APPROVAL_REQUIRED or NO_ELIGIBLE_PROVIDER), 2 configuration error or
 invalid task.
@@ -105,6 +107,10 @@ def cmd_models(config, args) -> int:
 
 
 def cmd_usage(config, args) -> int:
+    if getattr(args, "view", None) == "summary":
+        from .cli_phase4c import cmd_usage_summary
+
+        return cmd_usage_summary(config, args)
     data: dict[str, Any] = {"log": UsageLog(config.log_path).summary()}
     if not args.no_live:
         data["live_quota"] = {n: get_adapter(n, config).get_usage() for n in _selected(config, args.provider)}
@@ -275,7 +281,7 @@ def _add_task_args(p: argparse.ArgumentParser) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="orchestrator", description="Phase 4A/4B AI orchestration harness")
+    parser = argparse.ArgumentParser(prog="orchestrator", description="Phase 4A/4B/4C AI orchestration harness")
     parser.add_argument("--config", help="path to JSON config (default: config/orchestrator.json)")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -293,7 +299,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--full", action="store_true", help="include model labels")
     p.set_defaults(func=cmd_models)
 
-    p = sub.add_parser("usage", help="summarise the execution log and live quota where supported")
+    p = sub.add_parser("usage", help="summarise the execution log and live quota where supported "
+                                     "(`usage summary`: Phase 4C attempts, budgets, quotas, blocked scopes)")
+    p.add_argument("view", nargs="?", choices=["summary"], help="`summary` for the Phase 4C usage summary")
+    p.add_argument("--format", choices=("json", "text"), default="json")
     p.add_argument("--provider", choices=PROVIDER_NAMES)
     p.add_argument("--no-live", action="store_true", help="do not query providers")
     p.set_defaults(func=cmd_usage)
@@ -331,6 +340,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("validate-config", help="validate harness config, routing policies, registry and override")
     p.add_argument("--project-config", help="project-level routing override JSON to validate")
     p.set_defaults(func=cmd_validate_config)
+
+    from .cli_phase4c import register
+
+    register(sub, _add_task_args)
     return parser
 
 

@@ -1,0 +1,14 @@
+{
+  "_comment": "OPERATOR-PROVIDED dashboard snapshot, observed December 9, 2026 ~21:47 IST (UTC+05:30). Import with: python -m orchestrator quota import --file examples/cursor_snapshot_2026-12-09.json. It is data, not configuration: it is not read by routing logic, and it goes stale after the freshness limit. The exact reset timestamp and timezone are unverified, so only reset DATES are recorded.",
+  "observed_at": "2026-12-09T21:47:00+05:30",
+  "source": "operator_dashboard_observation",
+  "evidence_reference": "Cursor dashboard, operator-observed 2026-12-09 ~21:47 IST (not a live provider query)",
+  "snapshots": [
+    { "quota_group": "cursor_first_party", "window": "monthly", "used_percentage": 54, "remaining_percentage": 46,
+      "reset_date": "2026-12-18" },
+    { "quota_group": "cursor_other_models", "window": "monthly", "used_percentage": 100, "remaining_percentage": 0,
+      "reset_date": "2026-12-18" },
+    { "quota_group": "cursor_grok_bot", "window": "weekly", "used_percentage": 5, "remaining_percentage": 95,
+      "reset_date": "2026-12-10" }
+  ]
+}

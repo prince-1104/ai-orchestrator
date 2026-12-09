@@ -1,5 +1,5 @@
 {
-  "_comment": "Phase 4B model registry. 'availability' records what the installed CLI listed at the last check (refresh with --discover). capability_tags, relative_cost_tier and subscription_eligibility are OPERATOR CONFIGURATION, not discovered facts and not derived from model names. Only 'confirmed' eligibility (with evidence) is routable. Never add Claude model ids that no command has verified.",
+  "_comment": "Phase 4B model registry. 'availability' records what the installed CLI listed at the last check (refresh with --discover). capability_tags, relative_cost_tier and subscription_eligibility are OPERATOR CONFIGURATION, not discovered facts and not derived from model names. Only 'confirmed' eligibility (with evidence) is routable. Never add Claude model ids that no command has verified. Phase 4C: every model declares the quota group(s) it draws from; several models share a group and a provider can have several groups. Cursor first-party eligibility (Composer, Cursor Grok) rests on the operator dashboard plus the Cursor pricing documentation summary retrieved 2026-12-09; third-party models draw on the separate 'Other Models' group.",
   "schema_version": 1,
   "verified_at": "2026-12-09",
   "providers": {
@@ -9,13 +9,20 @@
       "execution_modes": [],
       "effort_control": "flag",
       "effort_flag": "--effort",
-      "effort_values": {"low": "low", "medium": "medium", "high": "high", "maximum": "max"},
+      "effort_values": {
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "maximum": "max"
+      },
       "quota_visibility": "none",
       "notes": "--effort low|medium|high|xhigh|max observed in `claude --help`."
     },
     "cursor": {
       "routable": true,
-      "execution_modes": ["analysis"],
+      "execution_modes": [
+        "analysis"
+      ],
       "effort_control": "none",
       "effort_values": {},
       "quota_visibility": "none",
@@ -23,10 +30,17 @@
     },
     "antigravity": {
       "routable": true,
-      "execution_modes": ["analysis"],
+      "execution_modes": [
+        "analysis"
+      ],
       "effort_control": "flag",
       "effort_flag": "--effort",
-      "effort_values": {"low": "low", "medium": "medium", "high": "high", "maximum": "max"},
+      "effort_values": {
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "maximum": "max"
+      },
       "quota_visibility": "live",
       "notes": "--effort none|low|medium|high|xhigh|max observed in `agy --help`. Quota buckets from `agy usage --json`."
     }
@@ -36,141 +50,517 @@
       "provider": "antigravity",
       "model_id": "gemini-4-hydrogen-low",
       "display_name": "Gemini 4 Hydrogen (Low)",
-      "capability_tags": ["code_read", "code_write", "documentation", "test_design"],
+      "capability_tags": [
+        "code_read",
+        "code_write",
+        "documentation",
+        "test_design"
+      ],
       "relative_cost_tier": "economy",
-      "supported_efforts": ["low", "medium", "high", "maximum"],
+      "supported_efforts": [
+        "low",
+        "medium",
+        "high",
+        "maximum"
+      ],
       "enabled": true,
       "subscription_eligibility": "confirmed",
       "eligibility_evidence": "agy authenticates only through the Google AI Pro account (Phase 4A verdict 'subscription'); `agy usage --json` reports subscription quota buckets for 'Gemini Models'; agy has no API-key billing mode; Phase 4A live smoke test task-20261209T194728-c3e59b4ba61e succeeded (CLI default model).",
-      "availability": {"status": "available", "source": "agy models", "checked": "2026-12-09", "label": "Gemini 4 Hydrogen (Low)"},
-      "assessment": {"source": "operator_configuration", "basis": "initial Phase 4B assessment; not benchmarked", "reviewed_by_user": false},
-      "notes": ""
+      "availability": {
+        "status": "available",
+        "source": "agy models",
+        "checked": "2026-12-09",
+        "label": "Gemini 4 Hydrogen (Low)"
+      },
+      "assessment": {
+        "source": "operator_configuration",
+        "basis": "initial Phase 4B assessment; not benchmarked",
+        "reviewed_by_user": false
+      },
+      "notes": "",
+      "evidence_timestamp": "2026-12-09",
+      "actual_model_visibility": "unknown",
+      "quota_group_ids": [
+        "antigravity_gemini"
+      ],
+      "quota_consumption_policy": "shared_group",
+      "billing_class": "provider_subscription",
+      "supported_routing_modes": [
+        "explicit"
+      ]
     },
     {
       "provider": "antigravity",
       "model_id": "gemini-4-hydrogen-medium",
       "display_name": "Gemini 4 Hydrogen (Medium)",
-      "capability_tags": ["code_read", "code_write", "documentation", "frontend_ui", "test_design", "reasoning_standard"],
+      "capability_tags": [
+        "code_read",
+        "code_write",
+        "documentation",
+        "frontend_ui",
+        "test_design",
+        "reasoning_standard"
+      ],
       "relative_cost_tier": "standard",
-      "supported_efforts": ["low", "medium", "high", "maximum"],
+      "supported_efforts": [
+        "low",
+        "medium",
+        "high",
+        "maximum"
+      ],
       "enabled": true,
       "subscription_eligibility": "confirmed",
       "eligibility_evidence": "agy authenticates only through the Google AI Pro account (Phase 4A verdict 'subscription'); `agy usage --json` reports subscription quota buckets for 'Gemini Models'; agy has no API-key billing mode.",
-      "availability": {"status": "available", "source": "agy models", "checked": "2026-12-09", "label": "Gemini 4 Hydrogen (Medium)"},
-      "assessment": {"source": "operator_configuration", "basis": "initial Phase 4B assessment; not benchmarked", "reviewed_by_user": false},
-      "notes": ""
+      "availability": {
+        "status": "available",
+        "source": "agy models",
+        "checked": "2026-12-09",
+        "label": "Gemini 4 Hydrogen (Medium)"
+      },
+      "assessment": {
+        "source": "operator_configuration",
+        "basis": "initial Phase 4B assessment; not benchmarked",
+        "reviewed_by_user": false
+      },
+      "notes": "",
+      "evidence_timestamp": "2026-12-09",
+      "actual_model_visibility": "unknown",
+      "quota_group_ids": [
+        "antigravity_gemini"
+      ],
+      "quota_consumption_policy": "shared_group",
+      "billing_class": "provider_subscription",
+      "supported_routing_modes": [
+        "explicit"
+      ]
     },
     {
       "provider": "antigravity",
       "model_id": "gemini-4-hydrogen-high",
       "display_name": "Gemini 4 Hydrogen (High)",
-      "capability_tags": ["code_read", "code_write", "documentation", "frontend_ui", "test_design", "reasoning_standard", "reasoning_strong"],
+      "capability_tags": [
+        "code_read",
+        "code_write",
+        "documentation",
+        "frontend_ui",
+        "test_design",
+        "reasoning_standard",
+        "reasoning_strong"
+      ],
       "relative_cost_tier": "premium",
-      "supported_efforts": ["low", "medium", "high", "maximum"],
+      "supported_efforts": [
+        "low",
+        "medium",
+        "high",
+        "maximum"
+      ],
       "enabled": true,
       "subscription_eligibility": "confirmed",
       "eligibility_evidence": "agy authenticates only through the Google AI Pro account (Phase 4A verdict 'subscription'); `agy usage --json` reports subscription quota buckets for 'Gemini Models'; agy has no API-key billing mode.",
-      "availability": {"status": "available", "source": "agy models", "checked": "2026-12-09", "label": "Gemini 4 Hydrogen (High)"},
-      "assessment": {"source": "operator_configuration", "basis": "initial Phase 4B assessment; not benchmarked. security_analysis deliberately NOT assigned until the user assesses it.", "reviewed_by_user": false},
-      "notes": ""
+      "availability": {
+        "status": "available",
+        "source": "agy models",
+        "checked": "2026-12-09",
+        "label": "Gemini 4 Hydrogen (High)"
+      },
+      "assessment": {
+        "source": "operator_configuration",
+        "basis": "initial Phase 4B assessment; not benchmarked. security_analysis deliberately NOT assigned until the user assesses it.",
+        "reviewed_by_user": false
+      },
+      "notes": "",
+      "evidence_timestamp": "2026-12-09",
+      "actual_model_visibility": "unknown",
+      "quota_group_ids": [
+        "antigravity_gemini"
+      ],
+      "quota_consumption_policy": "shared_group",
+      "billing_class": "provider_subscription",
+      "supported_routing_modes": [
+        "explicit"
+      ]
     },
     {
       "provider": "antigravity",
       "model_id": "gemini-4-hydrogen-xhigh",
       "display_name": "Gemini 4 Hydrogen (XHigh)",
-      "capability_tags": ["code_read", "code_write", "documentation", "frontend_ui", "test_design", "reasoning_standard", "reasoning_strong"],
+      "capability_tags": [
+        "code_read",
+        "code_write",
+        "documentation",
+        "frontend_ui",
+        "test_design",
+        "reasoning_standard",
+        "reasoning_strong"
+      ],
       "relative_cost_tier": "premium",
-      "supported_efforts": ["low", "medium", "high", "maximum"],
+      "supported_efforts": [
+        "low",
+        "medium",
+        "high",
+        "maximum"
+      ],
       "enabled": false,
       "subscription_eligibility": "confirmed",
       "eligibility_evidence": "agy authenticates only through the Google AI Pro account (Phase 4A verdict 'subscription'); `agy usage --json` reports subscription quota buckets for 'Gemini Models'.",
-      "availability": {"status": "available", "source": "agy models", "checked": "2026-12-09", "label": "Gemini 4 Hydrogen (XHigh)"},
-      "assessment": {"source": "operator_configuration", "basis": "not in the initial approved subset (conserves the shared Gemini quota)", "reviewed_by_user": false},
-      "notes": "Disabled initially."
+      "availability": {
+        "status": "available",
+        "source": "agy models",
+        "checked": "2026-12-09",
+        "label": "Gemini 4 Hydrogen (XHigh)"
+      },
+      "assessment": {
+        "source": "operator_configuration",
+        "basis": "not in the initial approved subset (conserves the shared Gemini quota)",
+        "reviewed_by_user": false
+      },
+      "notes": "Disabled initially.",
+      "evidence_timestamp": "2026-12-09",
+      "actual_model_visibility": "unknown",
+      "quota_group_ids": [
+        "antigravity_gemini"
+      ],
+      "quota_consumption_policy": "shared_group",
+      "billing_class": "provider_subscription",
+      "supported_routing_modes": [
+        "explicit"
+      ]
     },
     {
       "provider": "cursor",
       "model_id": "auto",
       "display_name": "Auto",
-      "capability_tags": ["code_read", "code_write", "documentation"],
+      "capability_tags": [
+        "code_read",
+        "code_write",
+        "documentation"
+      ],
       "relative_cost_tier": "economy",
       "supported_efforts": [],
       "enabled": true,
       "subscription_eligibility": "confirmed",
       "eligibility_evidence": "Phase 4A live smoke test task-20261209T194638-84d05d34c563 ran on the CLI default ('Auto (current, default)') with a verified Cursor Pro subscription and Bedrock disabled. Assumes usage-based spending is off in the Cursor dashboard (Phase 4A account-level action).",
-      "availability": {"status": "available", "source": "agent models", "checked": "2026-12-09", "label": "Auto (current, default)"},
-      "assessment": {"source": "operator_configuration", "basis": "Auto picks the underlying model itself, so only general capabilities are assigned; no strong-reasoning guarantee", "reviewed_by_user": false},
-      "notes": ""
+      "availability": {
+        "status": "available",
+        "source": "agent models",
+        "checked": "2026-12-09",
+        "label": "Auto (current, default)"
+      },
+      "assessment": {
+        "source": "operator_configuration",
+        "basis": "Auto picks the underlying model itself, so only general capabilities are assigned; no strong-reasoning guarantee",
+        "reviewed_by_user": false
+      },
+      "notes": "Auto's billing pool depends on its routing mode (documentation lists Auto Cost / Balance / Intelligence modes; Cost bills as a Cursor-model request, the others at underlying model API rates). The installed `agent` CLI (2026.12.04) has no flag to choose a routing mode, so ambiguous Auto stays BLOCKED by the quota gate. Prefer explicitly eligible Composer or Cursor Grok models.",
+      "evidence_timestamp": "2026-12-09",
+      "actual_model_visibility": "not_reported",
+      "quota_group_ids": [
+        "cursor_first_party",
+        "cursor_other_models"
+      ],
+      "quota_consumption_policy": "depends_on_routing_mode",
+      "billing_class": "routing_ambiguous",
+      "supported_routing_modes": [
+        "auto_unspecified"
+      ],
+      "verified_first_party_modes": []
     },
     {
       "provider": "cursor",
       "model_id": "composer-2.5",
       "display_name": "Composer 2.5",
-      "capability_tags": ["code_read", "code_write", "documentation", "frontend_ui", "test_design", "reasoning_standard"],
+      "capability_tags": [
+        "code_read",
+        "code_write",
+        "documentation",
+        "frontend_ui",
+        "test_design",
+        "reasoning_standard"
+      ],
       "relative_cost_tier": "standard",
       "supported_efforts": [],
       "enabled": true,
-      "subscription_eligibility": "unconfirmed",
-      "eligibility_evidence": null,
-      "availability": {"status": "available", "source": "agent models", "checked": "2026-12-09", "label": "Composer 2.5"},
-      "assessment": {"source": "operator_configuration", "basis": "initial Phase 4B assessment; not benchmarked", "reviewed_by_user": false},
-      "notes": "Listed by `agent models`; whether it draws on the Pro allowance cannot be verified locally. Not routable until confirmed."
+      "subscription_eligibility": "confirmed",
+      "eligibility_evidence": "Operator dashboard (2026-12-09 ~21:47 IST) shows a separate 'Cursor Models' quota group the operator states includes eligible Composer and Cursor Grok models; Cursor pricing/model documentation (https://cursor.com/docs/models-and-pricing; located by web search on 2026-12-09, the page now redirects to docs.grok.com and was not re-read directly) lists Composer 2.5 and Cursor Grok 4.5/4.6 in the 'Cursor Models' pool; id composer-2.5 is listed by `agent models`; the operator authorised first-party models.",
+      "availability": {
+        "status": "available",
+        "source": "agent models",
+        "checked": "2026-12-09",
+        "label": "Composer 2.5"
+      },
+      "assessment": {
+        "source": "operator_configuration",
+        "basis": "initial Phase 4B assessment; not benchmarked",
+        "reviewed_by_user": false
+      },
+      "notes": "First-party (Cursor Models group). Eligibility confirmed from dashboard + documentation + operator authorisation; draws only on cursor_first_party.",
+      "evidence_timestamp": "2026-12-09",
+      "actual_model_visibility": "unknown",
+      "quota_group_ids": [
+        "cursor_first_party"
+      ],
+      "quota_consumption_policy": "shared_group",
+      "billing_class": "first_party"
     },
     {
       "provider": "cursor",
       "model_id": "composer-2.5-fast",
       "display_name": "Composer 2.5 Fast",
-      "capability_tags": ["code_read", "code_write", "documentation"],
+      "capability_tags": [
+        "code_read",
+        "code_write",
+        "documentation"
+      ],
       "relative_cost_tier": "unknown",
       "supported_efforts": [],
       "enabled": false,
       "subscription_eligibility": "unconfirmed",
       "eligibility_evidence": null,
-      "availability": {"status": "available", "source": "agent models", "checked": "2026-12-09", "label": "Composer 2.5 Fast"},
-      "assessment": {"source": "operator_configuration", "basis": "not in the initial approved subset; cost tier unknown", "reviewed_by_user": false},
-      "notes": "Disabled initially."
+      "availability": {
+        "status": "available",
+        "source": "agent models",
+        "checked": "2026-12-09",
+        "label": "Composer 2.5 Fast"
+      },
+      "assessment": {
+        "source": "operator_configuration",
+        "basis": "not in the initial approved subset; cost tier unknown",
+        "reviewed_by_user": false
+      },
+      "notes": "Listed by `agent models`, but the documentation summary names 'Composer 2.5' only; the Fast variant's pool is not documented, so it stays unconfirmed and disabled.",
+      "evidence_timestamp": "2026-12-09",
+      "actual_model_visibility": "unknown",
+      "quota_group_ids": [
+        "cursor_first_party"
+      ],
+      "quota_consumption_policy": "shared_group",
+      "billing_class": "first_party"
     },
     {
       "provider": "cursor",
       "model_id": "gpt-5.3-codex",
       "display_name": "Codex 5.3",
-      "capability_tags": ["code_read", "code_write", "test_design", "reasoning_standard", "reasoning_strong"],
+      "capability_tags": [
+        "code_read",
+        "code_write",
+        "test_design",
+        "reasoning_standard",
+        "reasoning_strong"
+      ],
       "relative_cost_tier": "premium",
       "supported_efforts": [],
       "enabled": true,
-      "subscription_eligibility": "unconfirmed",
-      "eligibility_evidence": null,
-      "availability": {"status": "available", "source": "agent models", "checked": "2026-12-09", "label": "Codex 5.3"},
-      "assessment": {"source": "operator_configuration", "basis": "initial Phase 4B assessment; not benchmarked", "reviewed_by_user": false},
-      "notes": "Listed by `agent models`; Pro-allowance inclusion unverified. Not routable until confirmed."
+      "subscription_eligibility": "confirmed",
+      "eligibility_evidence": "Third-party GPT model requested explicitly: documented to draw on the 'Other Models' pool included with Pro, shown on the operator dashboard as a separate group; listed by `agent models` 2026-12-09. Routable only while fresh quota evidence shows Other Models capacity.",
+      "availability": {
+        "status": "available",
+        "source": "agent models",
+        "checked": "2026-12-09",
+        "label": "Codex 5.3"
+      },
+      "assessment": {
+        "source": "operator_configuration",
+        "basis": "initial Phase 4B assessment; not benchmarked",
+        "reviewed_by_user": false
+      },
+      "notes": "Draws on cursor_other_models only. Blocked while that group is exhausted; never disables first-party models.",
+      "evidence_timestamp": "2026-12-09",
+      "actual_model_visibility": "unknown",
+      "quota_group_ids": [
+        "cursor_other_models"
+      ],
+      "quota_consumption_policy": "shared_group",
+      "billing_class": "third_party"
     },
     {
       "provider": "cursor",
       "model_id": "claude-sonnet-5-5-medium",
       "display_name": "Claude Sonnet 5.5 Medium",
-      "capability_tags": ["code_read", "code_write", "documentation", "frontend_ui", "test_design", "reasoning_standard", "reasoning_strong", "security_analysis"],
+      "capability_tags": [
+        "code_read",
+        "code_write",
+        "documentation",
+        "frontend_ui",
+        "test_design",
+        "reasoning_standard",
+        "reasoning_strong",
+        "security_analysis"
+      ],
       "relative_cost_tier": "premium",
       "supported_efforts": [],
       "enabled": true,
-      "subscription_eligibility": "unconfirmed",
-      "eligibility_evidence": null,
-      "availability": {"status": "available", "source": "agent models", "checked": "2026-12-09", "label": "Claude Sonnet 5.5 Medium"},
-      "assessment": {"source": "operator_configuration", "basis": "initial Phase 4B assessment; not benchmarked", "reviewed_by_user": false},
-      "notes": "Served through Cursor, not the Claude subscription. Pro-allowance inclusion unverified. Not routable until confirmed."
+      "subscription_eligibility": "confirmed",
+      "eligibility_evidence": "Third-party Claude model requested explicitly: documented to draw on the 'Other Models' pool included with Pro, shown on the operator dashboard as a separate group; listed by `agent models` 2026-12-09. Routable only while fresh quota evidence shows Other Models capacity.",
+      "availability": {
+        "status": "available",
+        "source": "agent models",
+        "checked": "2026-12-09",
+        "label": "Claude Sonnet 5.5 Medium"
+      },
+      "assessment": {
+        "source": "operator_configuration",
+        "basis": "initial Phase 4B assessment; not benchmarked",
+        "reviewed_by_user": false
+      },
+      "notes": "Draws on cursor_other_models only. Blocked while that group is exhausted; never disables first-party models.",
+      "evidence_timestamp": "2026-12-09",
+      "actual_model_visibility": "unknown",
+      "quota_group_ids": [
+        "cursor_other_models"
+      ],
+      "quota_consumption_policy": "shared_group",
+      "billing_class": "third_party"
     },
     {
       "provider": "cursor",
       "model_id": "gemini-3.5-flash",
       "display_name": "Gemini 3.5 Flash",
-      "capability_tags": ["code_read", "documentation"],
+      "capability_tags": [
+        "code_read",
+        "documentation"
+      ],
       "relative_cost_tier": "economy",
       "supported_efforts": [],
       "enabled": true,
-      "subscription_eligibility": "unconfirmed",
-      "eligibility_evidence": null,
-      "availability": {"status": "available", "source": "agent models", "checked": "2026-12-09", "label": "Gemini 3.5 Flash"},
-      "assessment": {"source": "operator_configuration", "basis": "initial Phase 4B assessment; not benchmarked", "reviewed_by_user": false},
-      "notes": "Served through Cursor. Pro-allowance inclusion unverified. Not routable until confirmed."
+      "subscription_eligibility": "confirmed",
+      "eligibility_evidence": "Third-party Gemini model requested explicitly: documented to draw on the 'Other Models' pool included with Pro, shown on the operator dashboard as a separate group; listed by `agent models` 2026-12-09. Routable only while fresh quota evidence shows Other Models capacity.",
+      "availability": {
+        "status": "available",
+        "source": "agent models",
+        "checked": "2026-12-09",
+        "label": "Gemini 3.5 Flash"
+      },
+      "assessment": {
+        "source": "operator_configuration",
+        "basis": "initial Phase 4B assessment; not benchmarked",
+        "reviewed_by_user": false
+      },
+      "notes": "Draws on cursor_other_models only. Blocked while that group is exhausted; never disables first-party models.",
+      "evidence_timestamp": "2026-12-09",
+      "actual_model_visibility": "unknown",
+      "quota_group_ids": [
+        "cursor_other_models"
+      ],
+      "quota_consumption_policy": "shared_group",
+      "billing_class": "third_party"
+    },
+    {
+      "provider": "cursor",
+      "model_id": "cursor-grok-4.5-medium",
+      "display_name": "Grok 4.5 Medium",
+      "capability_tags": [
+        "code_read",
+        "code_write",
+        "documentation",
+        "test_design"
+      ],
+      "relative_cost_tier": "economy",
+      "supported_efforts": [],
+      "enabled": true,
+      "subscription_eligibility": "confirmed",
+      "eligibility_evidence": "Cursor-branded Grok model ('cursor-grok-*' id prefix, listed by `agent models` 2026-12-09); the operator dashboard states Cursor Grok models are in the 'Cursor Models' group and Cursor pricing/model documentation (https://cursor.com/docs/models-and-pricing; located by web search on 2026-12-09, the page now redirects to docs.grok.com and was not re-read directly) lists Composer 2.5 and Cursor Grok 4.5/4.6 in the 'Cursor Models' pool; the operator authorised Cursor Grok models.",
+      "availability": {
+        "status": "available",
+        "source": "agent models",
+        "checked": "2026-12-09",
+        "label": "Grok 4.5 Medium"
+      },
+      "assessment": {
+        "source": "operator_configuration",
+        "basis": "initial Phase 4C assessment; not benchmarked",
+        "reviewed_by_user": false
+      },
+      "notes": "First-party (Cursor Models group). The separate 'Grok Bot' weekly allowance is not Agent CLI capacity.",
+      "quota_group_ids": [
+        "cursor_first_party"
+      ],
+      "quota_consumption_policy": "shared_group",
+      "billing_class": "first_party",
+      "evidence_timestamp": "2026-12-09",
+      "supported_routing_modes": [
+        "explicit"
+      ],
+      "actual_model_visibility": "unknown"
+    },
+    {
+      "provider": "cursor",
+      "model_id": "cursor-grok-4.6-medium",
+      "display_name": "Grok 4.6 Medium",
+      "capability_tags": [
+        "code_read",
+        "code_write",
+        "documentation",
+        "test_design",
+        "reasoning_standard"
+      ],
+      "relative_cost_tier": "standard",
+      "supported_efforts": [],
+      "enabled": true,
+      "subscription_eligibility": "confirmed",
+      "eligibility_evidence": "Cursor-branded Grok model ('cursor-grok-*' id prefix, listed by `agent models` 2026-12-09); the operator dashboard states Cursor Grok models are in the 'Cursor Models' group and Cursor pricing/model documentation (https://cursor.com/docs/models-and-pricing; located by web search on 2026-12-09, the page now redirects to docs.grok.com and was not re-read directly) lists Composer 2.5 and Cursor Grok 4.5/4.6 in the 'Cursor Models' pool; the operator authorised Cursor Grok models.",
+      "availability": {
+        "status": "available",
+        "source": "agent models",
+        "checked": "2026-12-09",
+        "label": "Grok 4.6 Medium"
+      },
+      "assessment": {
+        "source": "operator_configuration",
+        "basis": "initial Phase 4C assessment; not benchmarked",
+        "reviewed_by_user": false
+      },
+      "notes": "First-party (Cursor Models group). The separate 'Grok Bot' weekly allowance is not Agent CLI capacity.",
+      "quota_group_ids": [
+        "cursor_first_party"
+      ],
+      "quota_consumption_policy": "shared_group",
+      "billing_class": "first_party",
+      "evidence_timestamp": "2026-12-09",
+      "supported_routing_modes": [
+        "explicit"
+      ],
+      "actual_model_visibility": "unknown"
+    },
+    {
+      "provider": "cursor",
+      "model_id": "cursor-grok-4.6-high",
+      "display_name": "Grok 4.6",
+      "capability_tags": [
+        "code_read",
+        "code_write",
+        "documentation",
+        "test_design",
+        "reasoning_standard",
+        "reasoning_strong"
+      ],
+      "relative_cost_tier": "premium",
+      "supported_efforts": [],
+      "enabled": true,
+      "subscription_eligibility": "confirmed",
+      "eligibility_evidence": "Cursor-branded Grok model ('cursor-grok-*' id prefix, listed by `agent models` 2026-12-09); the operator dashboard states Cursor Grok models are in the 'Cursor Models' group and Cursor pricing/model documentation (https://cursor.com/docs/models-and-pricing; located by web search on 2026-12-09, the page now redirects to docs.grok.com and was not re-read directly) lists Composer 2.5 and Cursor Grok 4.5/4.6 in the 'Cursor Models' pool; the operator authorised Cursor Grok models.",
+      "availability": {
+        "status": "available",
+        "source": "agent models",
+        "checked": "2026-12-09",
+        "label": "Grok 4.6"
+      },
+      "assessment": {
+        "source": "operator_configuration",
+        "basis": "initial Phase 4C assessment; not benchmarked",
+        "reviewed_by_user": false
+      },
+      "notes": "First-party (Cursor Models group). The separate 'Grok Bot' weekly allowance is not Agent CLI capacity.",
+      "quota_group_ids": [
+        "cursor_first_party"
+      ],
+      "quota_consumption_policy": "shared_group",
+      "billing_class": "first_party",
+      "evidence_timestamp": "2026-12-09",
+      "supported_routing_modes": [
+        "explicit"
+      ],
+      "actual_model_visibility": "unknown"
     }
-  ]
+  ],
+  "quota_groups_enforced": true
 }

@@ -20,6 +20,9 @@ LOG_FIELDS = (
     "timestamp", "task_id", "provider", "requested_model", "actual_model", "mode", "status",
     "error_category", "exit_code", "duration_s", "input_tokens", "output_tokens", "prompt_chars",
     "output_bytes", "output_truncated", "kind",
+    # Phase 4C: logical task vs attempt telemetry (metadata only; never prompts or output)
+    "logical_task_id", "attempt_id", "attempt_number", "requested_effort", "quota_groups",
+    "quota_snapshot_refs", "failure_kind", "fallback_reason",
 )
 _lock = threading.Lock()
 

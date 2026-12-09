@@ -177,6 +177,13 @@ _CLASSIFIERS: list[tuple[ErrorCategory, re.Pattern[str]]] = [
         r"(unknown|invalid|unsupported|unrecognized) model|model .{0,40}(not (found|available|supported))|"
         r"cannot use this model", re.I)),
     (ErrorCategory.BILLING_AMBIGUITY, re.compile(r"billing|payment required|\b402\b|usage[- ]based", re.I)),
+    # Phase 4C categories (evaluated last so every earlier classification is unchanged).
+    (ErrorCategory.PERMISSION_DENIED, re.compile(
+        r"permission denied|\bEACCES\b|\bEPERM\b|operation not permitted|not permitted to|access is denied", re.I)),
+    (ErrorCategory.TRANSIENT_NETWORK, re.compile(
+        r"ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|network (error|unreachable)|connection "
+        r"(reset|refused|closed|timed out)|socket hang up|temporarily unavailable|service unavailable|"
+        r"bad gateway|gateway timeout|overloaded|\b50[234]\b", re.I)),
 ]
 
 

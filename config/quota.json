@@ -1,0 +1,43 @@
+{
+  "_comment": "Phase 4C quota STRUCTURE (version-controlled): groups, windows, calendar reset schedules and freshness limits. It contains no observed values: percentages and reset dates are runtime snapshots stored under runtime/ (see docs/QUOTA_MANAGEMENT.md). Freshness limits and thresholds are configurable operational defaults, not provider facts.",
+  "schema_version": 1,
+  "freshness_seconds": {
+    "antigravity_live": 120,
+    "manual": { "default": 86400, "cursor": 86400, "antigravity": 86400, "claude_code": 3600 }
+  },
+  "thresholds": { "normal_above": 0.70, "economical_above": 0.40, "shift_above": 0.20, "reserve_above": 0.05 },
+  "unknown_quota": { "require_overage_protection_confirmation": true },
+  "clock_skew_seconds": 300,
+  "groups": {
+    "cursor_first_party": {
+      "provider": "cursor", "label": "Cursor Models", "kind": "agent_capacity",
+      "windows": ["monthly"], "source_kind": "manual",
+      "reset": { "type": "monthly_day", "day": 18 },
+      "notes": "Dashboard group 'Cursor Models': first-party Cursor models (Composer, Cursor Grok). Monthly billing cycle renews on the 18th (calendar day, not 30 days). Reset instant and timezone are unverified."
+    },
+    "cursor_other_models": {
+      "provider": "cursor", "label": "Other Models", "kind": "agent_capacity",
+      "windows": ["monthly"], "source_kind": "manual",
+      "reset": { "type": "monthly_day", "day": 18 },
+      "notes": "Dashboard group 'Other Models': explicit third-party Claude, GPT and Gemini model requests."
+    },
+    "cursor_grok_bot": {
+      "provider": "cursor", "label": "Grok Bot", "kind": "monitoring_only",
+      "windows": ["weekly"], "source_kind": "manual",
+      "reset": { "type": "none" },
+      "notes": "Separate weekly allowance shown on the dashboard. Monitoring only: it is NOT Agent CLI inference capacity and no model may list it."
+    },
+    "antigravity_gemini": {
+      "provider": "antigravity", "label": "Gemini Models", "kind": "agent_capacity",
+      "windows": ["five_hour", "weekly"], "source_kind": "live", "live_group_names": ["Gemini Models"],
+      "reset": { "type": "none" },
+      "notes": "As reported by `agy usage --json`: models in the group share one weekly and one 5-hour limit; effort variants of a model do not have separate allowances."
+    },
+    "claude_pro": {
+      "provider": "claude_code", "label": "Claude Pro", "kind": "native_orchestrator",
+      "windows": ["session", "weekly"], "source_kind": "manual",
+      "reset": { "type": "none" },
+      "notes": "Operator-entered snapshots only. Native Claude orchestration is outside the external execution coordinator; headless execution stays disabled."
+    }
+  }
+}

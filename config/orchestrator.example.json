@@ -1,5 +1,5 @@
 {
-  "_comment": "Phase 4A/4B config. Model ids must come from `python -m orchestrator models`; never invent them. Policy values below are enforced: changing them makes the config invalid.",
+  "_comment": "Phase 4A/4B config. Model ids must come from `python -m orchestrator models`; never invent them. Policy values below are enforced: changing them makes the config invalid. Phase 4C adds state, quota, budgets (local safety limits, not subscription limits), circuit_breaker and coordinator.fallback (analysis-only; validated, cannot be weakened).",
   "schema_version": 1,
   "policy": {
     "subscription_only": true,
@@ -8,14 +8,20 @@
   },
   "execution": {
     "max_concurrent_workers": 1,
-    "allowed_execution_modes": ["analysis"],
+    "allowed_execution_modes": [
+      "analysis"
+    ],
     "default_effort": "medium",
     "max_output_bytes": 1048576,
     "max_prompt_chars": 16000,
     "env_passthrough": []
   },
-  "logging": { "path": "logs/usage.jsonl" },
-  "workspace": { "root": null },
+  "logging": {
+    "path": "logs/usage.jsonl"
+  },
+  "workspace": {
+    "root": null
+  },
   "routing": {
     "registry_path": "config/model_registry.json",
     "policies_path": "config/routing_policies.json"
@@ -36,7 +42,17 @@
       "timeout_seconds": 300,
       "discovery_timeout_seconds": 60,
       "bedrock_check_timeout_seconds": 15,
-      "verified_models": ["auto", "composer-2.5", "composer-2.5-fast", "gpt-5.3-codex", "claude-sonnet-5-5-medium", "gemini-3.5-flash"],
+      "verified_models": [
+        "auto",
+        "composer-2.5",
+        "composer-2.5-fast",
+        "gpt-5.3-codex",
+        "claude-sonnet-5-5-medium",
+        "gemini-3.5-flash",
+        "cursor-grok-4.5-medium",
+        "cursor-grok-4.6-medium",
+        "cursor-grok-4.6-high"
+      ],
       "default_model": null
     },
     "antigravity": {
@@ -44,8 +60,49 @@
       "executable": "agy",
       "timeout_seconds": 300,
       "discovery_timeout_seconds": 60,
-      "verified_models": ["gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh"],
+      "verified_models": [
+        "gemini-4-hydrogen-low",
+        "gemini-4-hydrogen-medium",
+        "gemini-4-hydrogen-high",
+        "gemini-4-hydrogen-xhigh"
+      ],
       "default_model": null
+    }
+  },
+  "state": {
+    "dir": null
+  },
+  "quota": {
+    "config_path": "config/quota.json"
+  },
+  "budgets": {
+    "max_attempts_per_task": 2,
+    "max_calls_per_provider_per_hour": 6,
+    "max_calls_per_provider_per_day": 20,
+    "max_attempt_seconds": 300,
+    "max_task_seconds": 600,
+    "unknown_quota_calls_per_hour": 2,
+    "unknown_quota_calls_per_day": 5,
+    "stale_reservation_grace_seconds": 120
+  },
+  "circuit_breaker": {
+    "failure_threshold": 3,
+    "transient_cooldown_seconds": 300,
+    "observation_window_seconds": 900,
+    "half_open_probes": 1
+  },
+  "coordinator": {
+    "fallback": {
+      "enabled": true,
+      "execution_modes": [
+        "analysis"
+      ],
+      "recoverable_failures": [
+        "QUOTA_EXHAUSTED",
+        "TRANSIENT_NETWORK_FAILURE",
+        "INVALID_MODEL"
+      ],
+      "require_unchanged_workspace": true
     }
   }
 }
