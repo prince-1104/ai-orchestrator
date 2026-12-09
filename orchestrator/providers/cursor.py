@@ -1,0 +1,146 @@
+"""Cursor Agent CLI adapter (``agent`` / ``cursor-agent``)."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from ..errors import ErrorCategory, OrchestratorError
+from ..workspace import DisposableWorkspace
+from .base import ProviderAdapter, TaskRequest, TaskResult, classify_failure, parse_choices
+
+_MODEL_LINE_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._\-]*)\s+-\s+(.+?)\s*$")
+_INVISIBLE_RE = re.compile("[\u200b-\u200f\u2060\ufeff]")
+FREE_TIERS = {"free", "hobby", "none", ""}
+
+
+class CursorAdapter(ProviderAdapter):
+    name = "cursor"
+    display_name = "Cursor Agent CLI"
+    analysis_mode_description = "--mode ask (documented read-only Q&A mode); no --force/--yolo"
+
+    def derive_capabilities(self, help_text, flags, subcommands):
+        return {
+            "headless_print": "--print" in flags,
+            "output_formats": parse_choices(help_text, "--output-format"),
+            "structured_output": "json" in parse_choices(help_text, "--output-format"),
+            "execution_modes": parse_choices(help_text, "--mode"),
+            "read_only_modes_documented": [m for m in ("plan", "ask") if m in parse_choices(help_text, "--mode")],
+            "model_flag": "--model" in flags,
+            "effort_flag": "--effort" in flags,
+            "effort_note": "effort is encoded in model ids (e.g. *-low/-high)" if "--effort" not in flags else None,
+            "auth_status_command": "status" in subcommands,
+            "model_listing_command": "models" in subcommands,
+            "usage_command": False,
+            "workspace_trust_flag": "--trust" in flags,
+        }
+
+    def health_check(self) -> dict[str, Any]:
+        disc = self.discover()
+        if not disc.get("installed"):
+            return {"provider": self.name, "status": "not_installed", "billing": {"verdict": "unknown"}}
+        status, sproc = self.run_json(["status", "--format", "json"])
+        about, aproc = self.run_json(["about", "--format", "json"])
+        authenticated = bool(isinstance(status, dict) and status.get("isAuthenticated"))
+        tier = about.get("subscriptionTier") if isinstance(about, dict) else None
+        bedrock = self.bedrock_status()
+
+        if not isinstance(status, dict):
+            billing = {"verdict": "unknown", "reason": "status command failed"}
+        elif not authenticated:
+            billing = {"verdict": "unauthenticated"}
+        elif bedrock.get("enabled") is True:
+            billing = {"verdict": "api_billing", "reason": "AWS Bedrock mode is enabled"}
+        elif bedrock.get("enabled") is None:
+            billing = {"verdict": "ambiguous", "reason": "could not determine Bedrock mode"}
+        elif tier is None or str(tier).strip().lower() in FREE_TIERS:
+            billing = {"verdict": "ambiguous", "reason": f"subscription tier not confirmed ({tier!r})"}
+        else:
+            billing = {"verdict": "subscription", "plan": tier}
+
+        self._health = {
+            "provider": self.name,
+            "status": "ok" if billing["verdict"] == "subscription" else "warning",
+            "installed": True,
+            "version": disc.get("version"),
+            "authenticated": authenticated,
+            "auth": {"status": status.get("status") if isinstance(status, dict) else None,
+                     "error": None if isinstance(status, dict) else self._proc_error(sproc)},
+            "subscription_tier": tier,
+            "bedrock": bedrock,
+            "billing": billing,
+            "about_error": None if isinstance(about, dict) else self._proc_error(aproc),
+        }
+        return self._health
+
+    def bedrock_status(self) -> dict[str, Any]:
+        """`agent bedrock status` prints its report then does not exit (observed on
+        2026.12.04); we bound it with a short timeout and parse the partial output."""
+        if "bedrock" not in self.discover().get("subcommands", []):
+            return {"checked": False, "enabled": False, "detail": "no bedrock subcommand"}
+        proc = self.run(["bedrock", "status"], timeout=float(self.pconf.get("bedrock_check_timeout_seconds", 15)))
+        m = re.search(r"^\s*Enabled:\s*(yes|no|true|false)\b", proc.stdout or "", re.I | re.M)
+        enabled = None if not m else m.group(1).lower() in ("yes", "true")
+        return {"checked": True, "enabled": enabled, "timed_out_after_report": proc.timed_out and m is not None}
+
+    def list_models(self) -> dict[str, Any]:
+        if self._models is not None:
+            return self._models
+        proc = self.run(["models"])
+        models = []
+        if proc.ok:
+            for line in proc.stdout.splitlines():
+                line = _INVISIBLE_RE.sub("", line).strip()
+                m = _MODEL_LINE_RE.match(line)
+                if m and not line.lower().startswith("tip"):
+                    models.append({"id": m.group(1), "label": m.group(2).strip()})
+        self._models = {
+            "provider": self.name,
+            "supported": proc.ok and bool(models),
+            "source": "agent models",
+            "models": models,
+            "error": None if proc.ok else self._proc_error(proc),
+            "configured_verified_models": list(self.pconf.verified_models),
+        }
+        return self._models
+
+    def get_usage(self) -> dict[str, Any]:
+        return {"provider": self.name, "supported": False,
+                "detail": "Cursor Agent CLI exposes no usage/quota command; remaining quota is unknown",
+                "quota": "unknown"}
+
+    def build_execute_args(self, request: TaskRequest, model, effort):
+        for flag in ("--print", "--output-format", "--mode"):
+            if not self.has_flag(flag):
+                raise OrchestratorError(f"installed agent lacks required flag {flag}", ErrorCategory.UNSUPPORTED)
+        modes = self.choices("--mode")
+        if "ask" not in modes:
+            raise OrchestratorError(f"read-only 'ask' mode not offered by CLI (modes: {modes})",
+                                    ErrorCategory.UNSUPPORTED)
+        args = ["--print", "--output-format", "json", "--mode", "ask"]
+        if self.has_flag("--workspace"):
+            args += ["--workspace", request.workspace]
+        # Workspace trust is only granted to harness-created disposable directories.
+        if DisposableWorkspace.is_disposable(request.workspace) and self.has_flag("--trust"):
+            args.append("--trust")
+        if model:
+            args += ["--model", model]
+        args.append(request.prompt)
+        return args, None, ()
+
+    def parse_success_payload(self, payload: Any, result: TaskResult) -> None:
+        if not isinstance(payload, dict) or not ({"result", "is_error", "type"} & set(payload)):
+            raise ValueError("unexpected JSON shape")
+        self.tokens_from(payload.get("usage"), result)
+        actual = payload.get("model") or payload.get("model_id")
+        if isinstance(actual, str):
+            result.actual_model = actual
+        if payload.get("is_error") or payload.get("subtype") not in (None, "success"):
+            result.status = "error"
+            result.error_category = classify_failure(str(payload.get("result", ""))).value
+            result.error_message = f"provider reported {payload.get('subtype') or 'error'}"
+            return
+        if not isinstance(payload.get("result"), str):
+            raise ValueError("missing result text")
+        result.response_text = payload["result"]
+        result.status = "success"

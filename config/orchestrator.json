@@ -1,0 +1,51 @@
+{
+  "_comment": "Phase 4A/4B config. Model ids must come from `python -m orchestrator models`; never invent them. Policy values below are enforced: changing them makes the config invalid.",
+  "schema_version": 1,
+  "policy": {
+    "subscription_only": true,
+    "allow_paid_api_fallback": false,
+    "stop_on_billing_ambiguity": true
+  },
+  "execution": {
+    "max_concurrent_workers": 1,
+    "allowed_execution_modes": ["analysis"],
+    "default_effort": "medium",
+    "max_output_bytes": 1048576,
+    "max_prompt_chars": 16000,
+    "env_passthrough": []
+  },
+  "logging": { "path": "logs/usage.jsonl" },
+  "workspace": { "root": null },
+  "routing": {
+    "registry_path": "config/model_registry.json",
+    "policies_path": "config/routing_policies.json"
+  },
+  "providers": {
+    "claude_code": {
+      "enabled": true,
+      "executable": "claude",
+      "headless_execution_enabled": false,
+      "timeout_seconds": 300,
+      "discovery_timeout_seconds": 60,
+      "verified_models": [],
+      "default_model": null
+    },
+    "cursor": {
+      "enabled": true,
+      "executable": "agent",
+      "timeout_seconds": 300,
+      "discovery_timeout_seconds": 60,
+      "bedrock_check_timeout_seconds": 15,
+      "verified_models": ["auto", "composer-2.5", "composer-2.5-fast", "gpt-5.3-codex", "claude-sonnet-5-5-medium", "gemini-3.5-flash"],
+      "default_model": null
+    },
+    "antigravity": {
+      "enabled": true,
+      "executable": "agy",
+      "timeout_seconds": 300,
+      "discovery_timeout_seconds": 60,
+      "verified_models": ["gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh"],
+      "default_model": null
+    }
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "_comment": "Phase 4B routing policies. global_restrictions are fixed: any other value makes this file invalid. Policies are evaluated in evaluation_order (strictest first); the first match wins and the last policy must be a catch-all. Project overrides (--project-config) may only tighten these rules.",
+  "schema_version": 1,
+  "global_restrictions": {
+    "subscription_only": true,
+    "require_confirmed_subscription_eligibility": true,
+    "automatic_fallback": false,
+    "autonomous_file_modification": false,
+    "claude_headless_routing": false
+  },
+  "capability_vocabulary": [
+    "code_read",
+    "code_write",
+    "documentation",
+    "frontend_ui",
+    "test_design",
+    "reasoning_standard",
+    "reasoning_strong",
+    "security_analysis"
+  ],
+  "cost_tiers": ["economy", "standard", "premium"],
+  "task_type_requirements": {
+    "exploration": ["code_read"],
+    "documentation": ["documentation"],
+    "backend": ["code_write"],
+    "frontend": ["code_write", "frontend_ui"],
+    "refactoring": ["code_read", "code_write"],
+    "testing": ["code_write", "test_design"],
+    "debugging": ["code_read", "reasoning_standard"],
+    "architecture": ["reasoning_strong"],
+    "security_review": ["code_read", "security_analysis"],
+    "code_review": ["code_read", "reasoning_standard"],
+    "shell_operation": []
+  },
+  "direct_execution": {
+    "complexities": ["trivial"],
+    "simple_task_types": ["shell_operation", "exploration"],
+    "max_risk_level": "medium"
+  },
+  "approval": {
+    "risk_levels": ["critical"],
+    "sensitive_operations": [
+      "production_infrastructure",
+      "destructive_operation",
+      "database_migration",
+      "security_sensitive_change",
+      "credential_handling"
+    ],
+    "execution_modes": ["edit"]
+  },
+  "provider_preferences": ["antigravity", "cursor"],
+  "quota": {
+    "min_remaining_fraction": 0.1,
+    "unknown_quota": "allow_with_warning"
+  },
+  "evaluation_order": ["security_critical", "advanced_reasoning", "standard_implementation", "economy"],
+  "policies": {
+    "security_critical": {
+      "description": "Security reviews, critical-risk work and security-sensitive changes: strong reasoning plus security analysis; never downgraded for quota.",
+      "match_any": [
+        {"task_type": ["security_review"]},
+        {"risk_level": ["critical"]},
+        {"sensitive_operations": ["security_sensitive_change", "credential_handling"]}
+      ],
+      "allowed_cost_tiers": ["economy", "standard", "premium"],
+      "min_capabilities": ["reasoning_strong", "security_analysis"],
+      "default_effort": "high",
+      "requires_approval": false,
+      "no_quota_downgrade": true,
+      "require_effort_control": false
+    },
+    "advanced_reasoning": {
+      "description": "Complex or critical tasks, architecture and high-risk work: strong reasoning required; never downgraded for quota.",
+      "match_any": [
+        {"complexity": ["complex", "critical"]},
+        {"task_type": ["architecture"]},
+        {"risk_level": ["high"]}
+      ],
+      "allowed_cost_tiers": ["economy", "standard", "premium"],
+      "min_capabilities": ["reasoning_strong"],
+      "default_effort": "high",
+      "requires_approval": false,
+      "no_quota_downgrade": true,
+      "require_effort_control": false
+    },
+    "standard_implementation": {
+      "description": "Moderate engineering tasks or medium risk: capable coding models, no premium tier.",
+      "match_any": [
+        {"complexity": ["moderate"]},
+        {"risk_level": ["medium"]}
+      ],
+      "allowed_cost_tiers": ["economy", "standard"],
+      "min_capabilities": ["reasoning_standard"],
+      "default_effort": "medium",
+      "requires_approval": false,
+      "no_quota_downgrade": false,
+      "require_effort_control": false
+    },
+    "economy": {
+      "description": "Trivial/simple low-risk tasks that still need delegation: economy tier only.",
+      "match_any": [{}],
+      "allowed_cost_tiers": ["economy"],
+      "min_capabilities": [],
+      "default_effort": "low",
+      "requires_approval": false,
+      "no_quota_downgrade": false,
+      "require_effort_control": false
+    }
+  }
+}
