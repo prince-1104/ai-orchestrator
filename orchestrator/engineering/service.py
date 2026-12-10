@@ -321,9 +321,10 @@ class EngineeringService:
                        task_id_for_budget=spec.task_id)
         blockers = [{"code": b.get("code", "blocked"), "detail": rf.clean_text(b.get("detail", ""))}
                     for b in p.blockers]
-        for r in p.rejected:                                   # why each routed candidate was refused by the coordinator
+        for r in p.rejected:                                   # why each otherwise routable candidate was refused
             first = (r.get("reasons") or [{}])[0]
-            if first.get("stage") == "coordinator":
+            unauthorized_only = [x.get("code") for x in r.get("reasons") or []] == ["provider_not_authorized"]
+            if first.get("stage") == "coordinator" or unauthorized_only:
                 blockers.append({"code": first.get("code", "rejected"),
                                  "detail": f"{r.get('provider')}:{r.get('model')}: "
                                            f"{rf.clean_text(first.get('detail', ''))[:160]}"})

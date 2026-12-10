@@ -205,15 +205,17 @@ class Coordinator:
         providers = sorted({m.provider for m in self.router.registry.models if m.enabled})
         refreshed = self.refresh_quota(providers) if refresh else {"skipped": "refresh disabled"}
         # 4-6. route (quota groups, circuits, thresholds all applied by the router)
-        decision = self.router.route(spec)
+        decision = self.router.route(spec, allowed_providers=allowed_providers)
         if decision.decision_status in (INVALID_TASK, NO_ELIGIBLE_PROVIDER, DIRECT_EXECUTION):
             return Plan(spec.task_id, decision.decision_status, decision, [], list(decision.blockers),
                         decision.rejected_candidates, {}, {}, refreshed, spec)
         if decision.decision_status == APPROVAL_REQUIRED and not approved:
+            held = [self._rejection(c, *self._approval_rejection(c, decision.approval_reasons))
+                    for c in self._cands(decision)]
             return Plan(spec.task_id, APPROVAL_REQUIRED, decision, self._cands(decision),
                         list(decision.blockers) + [{"code": "approval_required",
                                                     "detail": "; ".join(decision.approval_reasons)}],
-                        decision.rejected_candidates, {}, {}, refreshed, spec, decision.approval_reasons)
+                        held + decision.rejected_candidates, {}, {}, refreshed, spec, decision.approval_reasons)
         cands, rejected, budgets, billing = [], list(decision.rejected_candidates), {}, {}
         for cand in self._cands(decision):
             key = (cand.provider, cand.model)
@@ -225,7 +227,7 @@ class Coordinator:
             elif key in exclude or cand.provider in exclude_providers:
                 reason = ("already_attempted", "this provider/model failed or was already attempted for this task")
             elif cand.requires_approval and not approved:
-                reason = ("approval_required", "quota evidence requires operator approval for this candidate")
+                reason = self._approval_rejection(cand, [])
             if reason is None and check_billing:
                 if cand.provider not in billing:
                     billing[cand.provider] = self.adapter(cand.provider).billing_verdict()
@@ -239,19 +241,34 @@ class Coordinator:
                 if b["would_be_denied"]:
                     reason = ("local_budget_" + b["would_be_denied"]["code"], b["would_be_denied"]["detail"])
             if reason:
-                rejected.append({"provider": cand.provider, "model": cand.model, "first_failed_stage": "coordinator",
-                                 "reasons": [{"stage": "coordinator", "code": reason[0], "detail": reason[1]}]})
+                rejected.append(self._rejection(cand, *reason))
             else:
                 cands.append(cand)
         for p in providers:
             budgets.setdefault(p, self.rt.budgets.preview(p, task_id_for_budget))
         status = DELEGATE if cands else NO_ELIGIBLE_PROVIDER
+        held = [] if cands else [[r["provider"], r["model"], r["reasons"][0]["code"]]
+                                 for r in rejected if r["reasons"][0]["stage"] == "coordinator"]
         blockers = [] if cands else [{"code": "no_executable_candidate",
-                                      "detail": "every routed candidate was rejected by coordinator checks",
-                                      "rejected": [[r["provider"], r["model"], r["reasons"][0]["code"]]
-                                                   for r in rejected if r["reasons"][0]["stage"] == "coordinator"]}]
+                                      "detail": "every routed candidate was rejected by coordinator checks: "
+                                                + "; ".join(f"{p}/{m}: {c}" for p, m, c in held),
+                                      "rejected": held}]
         return Plan(spec.task_id, status, decision, cands, blockers, rejected, budgets, billing, refreshed, spec,
                     decision.approval_reasons)
+
+    @staticmethod
+    def _rejection(cand: Candidate, code: str, detail: str) -> dict[str, Any]:
+        return {"provider": cand.provider, "model": cand.model, "first_failed_stage": "coordinator",
+                "reasons": [{"stage": "coordinator", "code": code, "detail": detail}]}
+
+    @staticmethod
+    def _approval_rejection(cand: Candidate, task_reasons: list[str]) -> tuple[str, str]:
+        """Name the quota problem (e.g. stale evidence) when it is why approval is needed."""
+        code = cand.quota.get("code")
+        if cand.requires_approval and code and code != "quota_unknown":
+            return code, f"{cand.quota.get('detail', '')} (operator approval required)"
+        return "approval_required", ("; ".join(task_reasons)
+                                     or "quota evidence requires operator approval for this candidate")
 
     def _cands(self, decision: RoutingDecision) -> list[Candidate]:
         out = []

@@ -275,6 +275,21 @@ class OrchestratorService:
             "notes": ["unknown stays unknown; stale evidence is never treated as available quota",
                       "token usage is never used to infer remaining subscription quota"]})
 
+    def _session(self, spec: TaskSpec) -> tuple[dict[str, Any] | None, str | None]:
+        """The session live execution would use (same choice as ``require_live``), or why there is none."""
+        usable, reason = self.auth.sessions_for(spec.workspace, spec.task_id)
+        return (usable[0] if usable else None), reason
+
+    def _rejections(self, rejected: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """One compact row per rejected candidate; authorized providers first so the cap never hides them."""
+        rows = []
+        for r in sorted(rejected, key=lambda r: r["reasons"][0]["code"] == "provider_not_authorized"):
+            first, *rest = r["reasons"]
+            rows.append({"provider": r["provider"], "model": r["model"], "code": first["code"],
+                         "detail": rf.clean_text(first["detail"])[:200],
+                         **({"also": [x["code"] for x in rest]} if rest else {})})
+        return rows[: self.settings.limit("max_list_items")]
+
     # ------------------------------------------------------------------ route_task
     def route_task(self, task: Any) -> dict[str, Any]:
         rt = self._rt()
@@ -282,7 +297,11 @@ class OrchestratorService:
         spec, err = self._prepare(task, router)
         if err:
             return err
-        d = router.route(spec)               # deterministic; never invokes inference or starts a process
+        session, _ = self._session(spec)
+        allowed = set(session["providers"]) if session else None
+        if allowed:       # rank on the evidence execution will see: read-only usage query, never inference
+            self._coordinator(rt, router).refresh_quota(sorted(allowed))
+        d = router.route(spec, allowed_providers=allowed)      # deterministic; never invokes inference
         dd = d.to_dict()
         cap = self.settings.limit("max_list_items")
         ordered = dd.get("ordered_candidates") or []
@@ -293,8 +312,6 @@ class OrchestratorService:
                                        {"decision_status": d.decision_status,
                                         "selected": [d.selected_provider, d.selected_model]})
         quota_groups = sorted({g for c in ordered[:1] for g in ((c.get("quota") or {}).get("quota_groups") or [])})
-        rejected = [{"provider": r["provider"], "model": r["model"], "code": r["reasons"][0]["code"],
-                     "detail": rf.clean_text(r["reasons"][0]["detail"])[:200]} for r in d.rejected_candidates[:cap]]
         effort = d.selected_effort
         return self._out({
             "ok": d.decision_status != "INVALID_TASK",
@@ -304,11 +321,12 @@ class OrchestratorService:
                 "provider": d.selected_provider, "model": d.selected_model,
                 "effort": effort.get("applied") if isinstance(effort, dict) else effort},
             "quota_groups": quota_groups,
+            "session_scope": None if not allowed else sorted(allowed),
             "selection_reasons": reasons, "selection_reasons_omitted": reasons_omitted,
             "fallback_candidates": fallbacks[:cap],
             "approval_required": d.approval_required, "approval_reasons": d.approval_reasons,
             "blockers": blockers[: self.settings.limit("max_blockers")],
-            "rejected_candidates": rejected, "rejected_total": len(d.rejected_candidates),
+            "rejected_candidates": self._rejections(d.rejected_candidates), "rejected_total": len(d.rejected_candidates),
             "warnings": d.warnings[:cap],
             "next_step": ("delegate_task (dry-run first); live execution additionally needs an operator-authorized "
                           "session and a fresh pre-execution validation" if d.decision_status == DELEGATE
@@ -347,9 +365,10 @@ class OrchestratorService:
         return {"ok": True, "decision": d}
 
     def _dry_run(self, rt, router, spec, sh, request_id, decision_id, refresh) -> dict[str, Any]:
-        usable, reason = self.auth.sessions_for(spec.workspace, spec.task_id)
-        allowed = {p for s in usable for p in s["providers"]} if usable else None
-        out = self._coordinator(rt, router).dry_run(spec, approved=False, refresh=bool(refresh),
+        session, reason = self._session(spec)
+        allowed = set(session["providers"]) if session else None
+        # inside a session live execution always refreshes quota, so the dry run must too
+        out = self._coordinator(rt, router).dry_run(spec, approved=False, refresh=bool(refresh or session),
                                                     allowed_providers=allowed)
         cap = self.settings.limit("max_list_items")
         check = None
@@ -371,12 +390,14 @@ class OrchestratorService:
             "blockers": [{"code": b.get("code"), "detail": rf.clean_text(b.get("detail", ""))}
                          for b in out["blockers"]][: self.settings.limit("max_blockers")],
             "approval_reasons": out.get("approval_reasons", []),
+            "rejected_candidates": self._rejections(out["rejected_candidates"]),
+            "rejected_total": len(out["rejected_candidates"]),
             "open_circuits": [{"scope": f"{c['scope_type']}:{c['scope_id']}", "state": c["state"]}
                               for c in out.get("open_circuits", [])][:cap],
             "routing_decision": check,
             "live_authorization": ({"authorized": True, "providers": sorted(allowed or []),
-                                    "attempts_remaining": max(s["max_attempts"] - s["attempts_used"] for s in usable)}
-                                   if usable else {"authorized": False, "reason": reason}),
+                                    "attempts_remaining": session["max_attempts"] - session["attempts_used"]}
+                                   if session else {"authorized": False, "reason": reason}),
             "next_step": "re-call with dry_run=false only if the operator has granted an execution session",
         })
 
@@ -457,6 +478,7 @@ class OrchestratorService:
                          for b in out.get("blockers", [])][: self.settings.limit("max_blockers")],
             "approval_reasons": out.get("approval_reasons", []),
             "requires_operator_review": status == "REQUIRES_REVIEW",
+            "rejected_candidates": [] if status == "SUCCESS" else self._rejections(out.get("rejected_candidates", [])),
             "route_changed_since_decision": route_changed,
             "worker_output": rf.worker_output(out.get("response"), self.settings.limit("max_result_chars")),
             "authorization": {"session_expires_at": session["expires_at"], "attempts_reserved": reserved,

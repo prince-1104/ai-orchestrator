@@ -159,7 +159,10 @@ class Router:
         self.quota_gate = quota_gate
 
     # ------------------------------------------------------------------
-    def route(self, task: TaskSpec | dict[str, Any]) -> RoutingDecision:
+    def route(self, task: TaskSpec | dict[str, Any], *,
+              allowed_providers: set[str] | None = None) -> RoutingDecision:
+        """``allowed_providers`` is a hard authorization constraint applied before ranking (an
+        operator session), unlike ``preferred_provider``. None means recommendation only."""
         trace: list[dict[str, Any]] = []
 
         # 1. Validate --------------------------------------------------------------------
@@ -233,7 +236,8 @@ class Router:
                     d.warnings.append(f"remaining quota for {p} is unknown; it was not estimated")
         d.quota_information = quota
 
-        candidates = [self._evaluate(m, task, policy, required, effort) for m in self._ordered_models()]
+        candidates = [self._evaluate(m, task, policy, required, effort, allowed_providers)
+                      for m in self._ordered_models()]
         eligible = [c for c in candidates if c.eligible]
         trace.append({"step": "3-7", "name": "filter_candidates",
                       "evaluated": len(candidates), "eligible": [c.model.key for c in eligible]})
@@ -368,10 +372,12 @@ class Router:
         return False, f"{task.complexity} {task.task_type} task benefits from delegation"
 
     def _evaluate(self, m: ModelRecord, task: TaskSpec, policy: Policy, required: list[str],
-                  effort: str) -> _Candidate:
+                  effort: str, allowed_providers: set[str] | None = None) -> _Candidate:
         c = _Candidate(model=m)
         prov = self.registry.providers[m.provider]
         key = m.key
+        if allowed_providers is not None and m.provider not in allowed_providers:
+            c.reject(STAGE_PROVIDER, "provider_not_authorized", "provider is outside the operator-authorized set")
         # 3. provider / model availability
         if not prov.routable:
             c.reject(STAGE_PROVIDER, "provider_not_routable", prov.not_routable_reason or "provider not routable")

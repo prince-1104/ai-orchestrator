@@ -43,7 +43,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup-mcp-env.ps1     # creates
 | `orchestrator_status` | yes | Enabled providers, auth/billing verdicts (no credentials), health, open circuits, execution mode, outstanding operator actions. Runs the providers' read-only status commands, never inference |
 | `list_models` | yes | Eligible registry models, compact (capabilities, cost tier, efforts, billing class, quota groups). Filters: `provider`, `capability`. `include_ineligible` shows blocked models with reasons. `include_discovered` (needs `provider`) pages the CLI's full model list (`limit` ≤ 25 per page, `offset` ≤ 1000); the ~350 Cursor ids are never returned in one response |
 | `get_quota` | yes | Normalized quota groups: windows, remaining %, freshness, reset, source, blocking reasons, local budgets. Cached by default; `refresh: true` runs the provider's documented read-only usage command (`agy usage`). Cursor/Claude have no programmatic quota command: operator snapshots only. Unknown stays `null` |
-| `route_task` | no (stores a decision) | Phase 4B routing for a validated task. Returns `routing_decision_id` (expires), selection, effort, quota groups, reasons, fallbacks, approvals, blockers. Never invokes inference or starts a process |
+| `route_task` | no (stores a decision) | Phase 4B routing for a validated task. Returns `routing_decision_id` (expires), selection, effort, quota groups, reasons, fallbacks, approvals, blockers, rejected candidates. Never invokes inference. Inside an active session it only ranks the session's providers and first runs their read-only usage query; outside one it is a recommendation over cached evidence |
 | `delegate_task` | no | Analysis-only execution through the Phase 4C coordinator. **Dry-run by default.** See below |
 | `get_task_status` | yes | Persisted logical task state for tasks inside allowlisted workspaces only |
 | `get_usage_summary` | yes | Aggregates: tasks, attempts, reported tokens (unreported stays unreported), local budgets, fallback frequency, MCP delegation states |
@@ -56,7 +56,7 @@ tool list, the service's public methods and that the protocol/service source con
 ### `delegate_task`
 
 Inputs: `task` (strict Phase 4B schema, unknown fields rejected), `execution_request_id` (idempotency key, 8-128 chars),
-optional `routing_decision_id`, `dry_run` (default **true**), `refresh_quota` (dry-run only).
+optional `routing_decision_id`, `dry_run` (default **true**), `refresh_quota` (dry-run only; implied inside an active session, as live execution always refreshes).
 There is no `model`, `provider`, `prompt`, `approved` or `permissions` input; the executed provider/model always come
 from a fresh coordinator plan.
 
