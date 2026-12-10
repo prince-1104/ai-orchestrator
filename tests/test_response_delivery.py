@@ -145,5 +145,25 @@ class DeliveryTests(McpCase):
                 self.tearDown(), self.setUp()          # fresh state per scenario
 
 
+class PromptTests(unittest.TestCase):
+    """Live canary 4f5: agy read the files, tried `pytest`, was soft-denied, and ended the turn with an empty
+    answer. Worker prompts must say commands are unavailable and ask for a final answer."""
+
+    def test_analysis_prompt_forbids_commands_and_requires_an_answer(self):
+        from orchestrator.coordinator import Coordinator
+        from orchestrator.routing.schema import TaskSpec
+        p = Coordinator.default_prompt(TaskSpec("t1", "Find the bug.", "debugging", "simple", "low", "C:/w",
+                                                relevant_files=("a.py",)))
+        self.assertIn("shell commands (including running tests) are not available", p)
+        self.assertIn("finish with your complete answer", p)
+
+    def test_write_envelope_forbids_commands(self):
+        from orchestrator.engineering.service import build_envelope
+        from orchestrator.engineering.tasks import Subtask
+        env = build_envelope(Subtask("p", "s1", "Fix it.", "backend", "simple", "low", allowed_paths=("src/",)),
+                             ("secrets/",), 4000)
+        self.assertIn("Do not run shell commands or tests", env)
+
+
 if __name__ == "__main__":
     unittest.main()

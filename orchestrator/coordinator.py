@@ -598,5 +598,8 @@ class Coordinator:
             parts.append("Acceptance criteria:\n" + "\n".join(f"- {c}" for c in spec.acceptance_criteria))
         if spec.relevant_files:
             parts.append("Relevant files:\n" + "\n".join(f"- {f}" for f in spec.relevant_files))
-        parts.append("This is a read-only analysis task. Do not create, modify or delete any file.")
+        parts.append("This is a read-only analysis task. Do not create, modify or delete any file. "
+                     "You may read and search files, but shell commands (including running tests) are not "
+                     "available and a denied command ends your turn without an answer: reason from the source "
+                     "instead. Always finish with your complete answer as plain text.")
         return "\n\n".join(parts)
