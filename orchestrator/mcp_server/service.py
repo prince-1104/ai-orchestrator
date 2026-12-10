@@ -21,10 +21,11 @@ import json
 import re
 from typing import Any, Callable
 
-from ..clock import Clock, SystemClock, parse_ts
+from ..clock import Clock, SystemClock, iso, parse_ts
 from ..config import Config, PROVIDER_NAMES
 from ..coordinator import Coordinator
 from ..intelligence import EXTERNAL_PROVIDERS, Refresher, availability, catalog
+from ..project_context import KINDS as CONTEXT_KINDS, ProjectContext, task_snapshot
 from ..routing.context import build_router
 from ..routing.engine import DELEGATE
 from ..routing.schema import TASK_ID_RE, TaskSpec, TaskValidationError
@@ -408,6 +409,7 @@ class OrchestratorService:
             "open_circuits": [{"scope": f"{c['scope_type']}:{c['scope_id']}", "state": c["state"]}
                               for c in out.get("open_circuits", [])][:cap],
             "routing_decision": check,
+            "handoff_context": {k: v for k, v in Coordinator.handoff(spec).items() if k != "text"},
             "live_authorization": ({"authorized": True, "providers": sorted(allowed or []),
                                     "attempts_remaining": session["max_attempts"] - session["attempts_used"]}
                                    if session else {"authorized": False, "reason": reason}),
@@ -471,6 +473,7 @@ class OrchestratorService:
             self.store.release_execution(request_id)         # nothing reached a provider: the task may be retried
         else:
             self.store.finish_execution(request_id, "completed", summary)
+        self._sync_tasks(rt, spec.workspace)
         first = (out.get("attempts") or [{}])[0]
         previous = (chk["decision"]["summary"] or {}).get("selected")
         changed = bool(first and previous and [first.get("provider"), first.get("requested_model")] != previous)
@@ -520,6 +523,78 @@ class OrchestratorService:
         return self._out({**base, "ok": False, "status": "AMBIGUOUS_EXECUTION", "requires_operator_review": True,
                           "note": "the original execution did not finish cleanly; it is never replayed "
                                   "automatically. The operator must review the task."})
+
+    # ------------------------------------------------------------------ shared project context
+    def record_context(self, workspace: str, kind: str, task_id: str, summary: str, details: str = "",
+                       files: list[str] | None = None) -> dict[str, Any]:
+        """Append a lead-engineer-verified finding, decision, blocker or next step to ``<workspace>/.ai/``."""
+        try:
+            canonical = self.auth.authorize_workspace(workspace).canonical
+        except WorkspaceError as exc:
+            return _err(exc.code, exc.detail)
+        if kind not in CONTEXT_KINDS:
+            return _err("invalid_kind", f"kind must be one of {list(CONTEXT_KINDS)}")
+        if not isinstance(task_id, str) or not TASK_ID_RE.match(task_id):
+            return _err("invalid_task_id", "task_id has an invalid format")
+        problems = check_relevant_files(canonical, files or [])
+        if problems:
+            return _err("relevant_file_outside_workspace", "; ".join(problems[:5]))
+        if self._writer_running(canonical):     # a change to the user's checkout would fail the writer's boundary check
+            return _err("writer_running", "a writing task is running in this workspace; record context after it "
+                                          "finishes (get_plan)")
+        try:
+            rec = ProjectContext(canonical).record(kind, task_id, summary, details, files or [],
+                                                   date=iso(self.clock.now())[:10])
+        except ValueError as exc:
+            return _err("invalid_context", str(exc)[:200])
+        except OSError as exc:
+            return _err("context_write_failed", type(exc).__name__)
+        self._sync_tasks(self._rt(), canonical)
+        return self._out({"ok": True, **rec, "tasks_file": ".ai/TASKS.json",
+                          "note": "workers receive this when their task shares files or keywords with it"})
+
+    def _sync_tasks(self, rt: Runtime, workspace: str) -> None:
+        """Regenerate ``.ai/TASKS.json`` from the task state (only if the project uses ``.ai/``). Never fails a call."""
+        ctx = ProjectContext(workspace)
+        if not ctx.exists():
+            return
+        try:
+            analysis = [t for t in rt.tasks.list(500) if t.get("workspace_ref") and is_within(t["workspace_ref"], workspace)]
+            ctx.write_tasks(task_snapshot(workspace, analysis, self._plans(workspace), iso(self.clock.now())))
+        except (OSError, ValueError):
+            pass
+
+    def _writer_running(self, workspace: str) -> bool:
+        try:
+            with self.store.db.read() as c:
+                rows = c.execute("SELECT p.workspace FROM eng_tasks t JOIN eng_plans p ON p.plan_id = t.plan_id "
+                                 "WHERE t.state IN ('RUNNING', 'VERIFYING')").fetchall()
+        except Exception:          # engineering tables absent: nothing can be running
+            return False
+        return any(is_within(r["workspace"], workspace) for r in rows)
+
+    def _plans(self, workspace: str) -> list[dict[str, Any]]:
+        try:
+            with self.store.db.read() as c:
+                plans = c.execute("SELECT plan_id, status, workspace FROM eng_plans ORDER BY created_at").fetchall()
+                out = []
+                for p in plans:
+                    if not is_within(p["workspace"], workspace):
+                        continue
+                    rows = c.execute("SELECT task_id, state, json, info FROM eng_tasks WHERE plan_id=? "
+                                     "ORDER BY created_at, task_id", (p["plan_id"],)).fetchall()
+                    tasks = []
+                    for r in rows:
+                        spec, info = json.loads(r["json"]), json.loads(r["info"] or "{}")
+                        tasks.append({"task_id": r["task_id"], "state": r["state"], "mode": spec.get("execution_mode"),
+                                      "objective": str(spec.get("objective", ""))[:200],
+                                      "depends_on": spec.get("dependencies", []),
+                                      "acceptance_criteria": spec.get("acceptance_criteria", []),
+                                      "outcome": info.get("outcome")})
+                    out.append({"plan_id": p["plan_id"], "status": p["status"], "tasks": tasks})
+                return out
+        except Exception:          # engineering tables absent or unreadable: analysis tasks are still exported
+            return []
 
     # ------------------------------------------------------------------ get_task_status
     def _visible(self, workspace_ref: str | None) -> bool:

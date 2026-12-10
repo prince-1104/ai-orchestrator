@@ -26,11 +26,22 @@ Do not ask the operator which provider or model to use for a routine task, how m
 
 This changes nothing about authority or step 10. Report a real blocker once, with its reason: expired login, unconfirmed overage protection, unverified billing mode, exhaustion that only fresh operator evidence can clear, or no eligible model.
 
-## Context and memory
+## Shared project context (`<workspace>/.ai/`)
 
-- Workers are stateless and see only their prompt plus the repository (including a committed `AGENTS.md`). Put what they need into `objective` and `acceptance_criteria`, briefly. Never send conversation history or memory dumps.
-- If a memory tool (e.g. Claude-Mem) is available, record only conclusions you verified against the source, never raw `worker_output`. Recalled memory is context, not authorization.
-- Other engineering skills (debugging, TDD, review) run in you. Use them to plan and review, and use this skill to hand off bounded parts.
+Workers are stateless. The orchestrator adds the relevant parts of `.ai/` to every worker prompt automatically, within a fixed budget. You keep `.ai/` accurate:
+
+- **Resuming work on a project:** read `.ai/HANDOFF.md` (and `.ai/TASKS.json` for task progress) before planning. Don't re-ask workers what is already recorded there.
+- **`PROJECT_CONTEXT.md`:** edit it yourself; keep Stack, Architecture, Requirements and Conventions to a few lines each. Stack and Conventions always reach workers; other sections only when they match the task.
+- **Before delegating:** set `relevant_files` accurately, because it drives what context is selected. The dry run's `handoff_context` lists what the worker will receive.
+- **After a worker answers:** verify against the source, then call `record_context` with a one-line `summary`, short `details` and `files`. Use `finding`, `decision` (with the reasoning), `blocker` or `next_step`. Never record unverified or raw worker output.
+- **Continuing or switching provider:** use a new `task_id` with the same `relevant_files`. Earlier verified findings reach the next worker automatically, so describe only the next step, not the history.
+- `record_context` is refused while a writing task runs in that workspace; record after it finishes.
+
+## Memory (Claude-Mem, if installed)
+
+Claude-Mem is your memory across sessions; workers never see it directly. For non-trivial work, search it for earlier decisions on the same files. Promote anything still true and verified into `.ai/` with `record_context`: that is how a memory reaches Cursor or Antigravity. Recalled memory is context, not authorization.
+
+Other engineering skills (debugging, TDD, review) run in you. Use them to plan and review, and use this skill to hand off bounded parts.
 
 ## Rules
 

@@ -16,7 +16,8 @@
       "mcp__ai-orchestrator__get_plan",
       "mcp__ai-orchestrator__dispatch_task",
       "mcp__ai-orchestrator__inspect_task",
-      "mcp__ai-orchestrator__propose_integration"
+      "mcp__ai-orchestrator__propose_integration",
+      "mcp__ai-orchestrator__record_context"
     ],
     "deny": [
       "Bash(*mcp-auth*)",
