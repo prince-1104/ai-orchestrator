@@ -87,7 +87,9 @@ Worktrees isolate Git, not your machine; they are not a security sandbox.
 
 | Feature | Status |
 |---|---|
-| Read-only analysis on Cursor and Antigravity | Available |
+| Read-only analysis on Cursor and Antigravity | Available; answers verified live on both (2026-12-10) |
+| Shared project context (`.ai/`, `record_context`) | Built and tested with fake CLIs; live demo pending ([docs/WORKFLOW.md](docs/WORKFLOW.md)) |
+| Claude-Mem | Not installed; integration path in [docs/WORKFLOW.md](docs/WORKFLOW.md) |
 | Model discovery, quota refresh, automatic switching | Available; tested with fake CLIs, discovery also with real ones |
 | Remaining quota | Automatic for Antigravity. Cursor has no command for it, so it is your snapshot or "unknown" |
 | Cursor Auto | Blocked until its `plan_routing` entry is added to `config/model_registry.json` |

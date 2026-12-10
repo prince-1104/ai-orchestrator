@@ -88,7 +88,7 @@ class ProposedDenyRules(unittest.TestCase):
         source = (ROOT / "orchestrator" / "mcp_server" / "tools.py").read_text(encoding="utf-8")
         names = re.findall(r'"(\w+)"', source[source.index("TOOL_NAMES = ("):source.index("INSTRUCTIONS = (")])
         self.assertEqual(sorted(perms["allow"]), sorted(f"mcp__ai-orchestrator__{n}" for n in names))
-        self.assertEqual(len(names), 13)
+        self.assertEqual(len(names), 14)
 
     def test_autonomous_sessions_deny_pushing(self):
         rules = json.loads((ROOT / "config" / "claude-autonomous-session.json").read_text(encoding="utf-8"))

@@ -512,7 +512,7 @@ class StatusUsageCancelTests(McpCase):
 
 class SurfaceTests(unittest.TestCase):
     TOOLS = {"orchestrator_status", "list_models", "get_quota", "route_task", "delegate_task", "get_task_status",
-             "get_usage_summary", "cancel_task"}
+             "get_usage_summary", "cancel_task", "record_context"}
 
     def test_service_has_exactly_the_tool_methods_and_no_operator_operations(self):
         public_methods = {n for n, v in vars(OrchestratorService).items() if callable(v) and not n.startswith("_")}

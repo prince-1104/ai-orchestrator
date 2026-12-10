@@ -33,6 +33,7 @@ from .config import Config
 from .failures import FailureKind, kind_from_category
 from .intelligence import note_outcome, plan_mode_verified
 from .logstore import UNKNOWN, UsageLog
+from .project_context import ProjectContext
 from .providers.base import ProviderAdapter, TaskRequest, TaskResult
 from .redaction import redact, redact_obj
 from .routing.engine import (APPROVAL_REQUIRED, DELEGATE, DIRECT_EXECUTION, INVALID_TASK, NO_ELIGIBLE_PROVIDER,
@@ -341,7 +342,7 @@ class Coordinator:
         tasks.advance(spec.task_id, "validated")
         tasks.advance(spec.task_id, "routed")
         tasks.advance(spec.task_id, "quota_checked", pending=["execute selected candidate"])
-        prompt = prompt or self.default_prompt(spec)
+        prompt = prompt or self.default_prompt(spec, self.handoff(spec)["text"])
 
         attempts: list[dict[str, Any]] = []
         tried: set[tuple[str, str]] = set()
@@ -592,12 +593,24 @@ class Coordinator:
                                      resumable=False, note="interrupted attempt; never replayed automatically")
 
     @staticmethod
-    def default_prompt(spec: TaskSpec) -> str:
+    def handoff(spec: TaskSpec) -> dict[str, Any]:
+        """Project context selected for this task from ``<workspace>/.ai/`` (empty when absent or unreadable)."""
+        try:
+            return ProjectContext(spec.workspace).select(spec.task_id, spec.objective, spec.relevant_files,
+                                                         spec.acceptance_criteria)
+        except (OSError, ValueError):
+            return {"text": "", "sections": [], "decisions": [], "findings": [], "chars": 0}
+
+    @staticmethod
+    def default_prompt(spec: TaskSpec, context: str = "") -> str:
         parts = [spec.objective.strip()]
         if spec.acceptance_criteria:
             parts.append("Acceptance criteria:\n" + "\n".join(f"- {c}" for c in spec.acceptance_criteria))
         if spec.relevant_files:
             parts.append("Relevant files:\n" + "\n".join(f"- {f}" for f in spec.relevant_files))
+        if context:
+            parts.append("Project context (selected for this task; findings were verified by the lead engineer):\n"
+                         + context)
         parts.append("This is a read-only analysis task. Do not create, modify or delete any file. "
                      "You may read and search files, but shell commands (including running tests) are not "
                      "available and a denied command ends your turn without an answer: reason from the source "

@@ -1,13 +1,13 @@
 """MCP tool registration (protocol layer). Each tool is a one-line delegation to ``OrchestratorService``.
 
-Thirteen tools are exposed: the eight Phase 4D tools plus five Phase 4E engineering tools. There is intentionally no tool for quota overrides, overage
+Fourteen tools are exposed: the eight Phase 4D tools, five Phase 4E engineering tools and record_context. There is intentionally no tool for quota overrides, overage
 confirmation, circuit reset, policy / eligibility / billing changes, authorization changes,
 arbitrary command execution or credential access.
 """
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from mcp.server import MCPServer
 from mcp_types import ToolAnnotations
@@ -19,7 +19,7 @@ from .service import OrchestratorService
 
 TOOL_NAMES = ("orchestrator_status", "list_models", "get_quota", "route_task", "delegate_task",
               "get_task_status", "get_usage_summary", "cancel_task",
-              "submit_plan", "get_plan", "dispatch_task", "inspect_task", "propose_integration")
+              "submit_plan", "get_plan", "dispatch_task", "inspect_task", "propose_integration", "record_context")
 
 INSTRUCTIONS = (
     "Local orchestration harness for delegating bounded, read-only analysis to Cursor or Antigravity using the "
@@ -29,7 +29,9 @@ INSTRUCTIONS = (
     "dispatch_task, inspect_task, propose_integration) run writing tasks only in isolated Git worktrees under an "
     "operator-issued write session. Inside a session, work without asking for approval; when something is refused, "
     "report it and do not retry around it. Nothing is merged into main or pushed; only an operator-preauthorized "
-    "ai-dev/ branch receives verified plans, via propose_integration.")
+    "ai-dev/ branch receives verified plans, via propose_integration. Shared project context lives in "
+    "<workspace>/.ai/; workers automatically receive the parts relevant to their task. After verifying a worker's "
+    "findings against the source, record them with record_context so later workers and sessions can build on them.")
 
 
 def _ro(title: str) -> ToolAnnotations:
@@ -144,5 +146,18 @@ def build_server(service: OrchestratorService, engineering: Any = None) -> MCPSe
         """Integration proposal for a fully verified plan: branches, commits, conflicts, risks. If the operator
         preauthorized an ai-dev/ branch for the session, also merges into it. Never touches main or pushes."""
         return eng.propose_integration(plan_id)
+
+    @mcp.tool(annotations=ToolAnnotations(title="Record project context", readOnlyHint=False,
+                                          destructiveHint=False, idempotentHint=False, openWorldHint=False))
+    def record_context(workspace: str = Field(min_length=1, max_length=1024),
+                       kind: Literal["finding", "decision", "blocker", "next_step"] = "finding",
+                       task_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:\-]{0,127}$"),
+                       summary: str = Field(min_length=1, max_length=300, description="One line"),
+                       details: str = Field(default="", max_length=2000),
+                       files: list[str] = Field(default_factory=list, max_length=20)) -> dict[str, Any]:
+        """Record a fact YOU verified against the source (never raw worker output) in <workspace>/.ai/: decisions go
+        to DECISIONS.md, findings/blockers/next steps to HANDOFF.md. Later workers receive entries that share files or
+        keywords with their task. Also refreshes .ai/TASKS.json from the task state."""
+        return service.record_context(workspace, kind, task_id, summary, details, files)
 
     return mcp
