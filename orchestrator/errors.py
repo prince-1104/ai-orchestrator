@@ -16,6 +16,7 @@ class ErrorCategory(str, Enum):
     UNSAFE_ARGUMENT = "unsafe_argument"
     TIMEOUT = "timeout"
     MALFORMED_OUTPUT = "malformed_output"
+    MISSING_OUTPUT = "missing_output"          # the run reported success but returned no answer
     NOT_INSTALLED = "not_installed"
     UNSUPPORTED = "unsupported"
     DISABLED = "disabled"
@@ -38,6 +39,10 @@ class OrchestratorError(Exception):
         super().__init__(message)
         if category is not None:
             self.category = category
+
+
+class MissingOutputError(ValueError):
+    """A provider payload that is well formed but carries no answer field."""
 
 
 class ConfigError(OrchestratorError):

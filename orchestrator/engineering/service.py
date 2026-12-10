@@ -67,8 +67,9 @@ def build_envelope(spec: Subtask, protected: tuple[str, ...], max_chars: int) ->
         lines.append("Expected artifacts: " + ", ".join(spec.expected_artifacts[:30]))
     lines.append("Acceptance criteria:")
     lines += [f"- {c}" for c in spec.acceptance_criteria[:30]]
-    lines.append(f"The orchestrator will verify with the approved profile '{spec.verification_profile}'; you need not "
-                 "run shell commands. Finish with a 2-3 line summary of what you changed.")
+    lines.append(f"The orchestrator will verify with the approved profile '{spec.verification_profile}'. Do not run "
+                 "shell commands or tests: they may be denied, which ends your turn early. Finish with a 2-3 line "
+                 "summary of what you changed.")
     text = "\n".join(lines)
     return text if len(text) <= max_chars else text[: max_chars - 40] + "\n[envelope truncated]"
 

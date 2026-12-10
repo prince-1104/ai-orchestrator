@@ -20,6 +20,7 @@ class FailureKind(str, Enum):
     UNSAFE_REQUEST = "UNSAFE_REQUEST"
     CONFIGURATION = "CONFIGURATION"
     LOCAL_BUSY = "LOCAL_BUSY"
+    MISSING_OUTPUT = "MISSING_OUTPUT"      # provider ran but delivered no answer; never replayed
 
 
 # The only kinds a configuration may ever mark as recoverable-by-fallback. Billing
@@ -47,6 +48,7 @@ _MAP = {
     ErrorCategory.UNSUPPORTED.value: FailureKind.CONFIGURATION,
     ErrorCategory.CONFIG.value: FailureKind.CONFIGURATION,
     ErrorCategory.INVALID_MODE.value: FailureKind.CONFIGURATION,
+    ErrorCategory.MISSING_OUTPUT.value: FailureKind.MISSING_OUTPUT,
     # Output that could not be understood, or an unclassified provider error: we cannot tell
     # whether the provider acted, so it is never replayed automatically.
     ErrorCategory.MALFORMED_OUTPUT.value: FailureKind.AMBIGUOUS_EXECUTION,

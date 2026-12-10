@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from ..errors import ErrorCategory, OrchestratorError
+from ..errors import ErrorCategory, MissingOutputError, OrchestratorError
 from ..workspace import DisposableWorkspace
 from .base import ProviderAdapter, TaskRequest, TaskResult, classify_failure, parse_choices
 
@@ -177,7 +177,9 @@ class CursorAdapter(ProviderAdapter):
             result.error_category = classify_failure(str(payload.get("result", ""))).value
             result.error_message = f"provider reported {payload.get('subtype') or 'error'}"
             return
-        if not isinstance(payload.get("result"), str):
+        if payload.get("result") is None:
+            raise MissingOutputError("no result field")
+        if not isinstance(payload["result"], str):
             raise ValueError("missing result text")
         result.response_text = payload["result"]
         result.status = "success"
