@@ -79,33 +79,48 @@ never stores worker output; only Claude's verified summaries are written.
 
 ## 3. Claude-Mem
 
-Not installed yet. It changes your global Claude Code configuration, so you install it yourself:
+Installed on 2026-12-10: v17.3.2, for Claude Code only. `npx claude-mem doctor` passes once Claude Code is
+restarted, which puts the hook launcher on PATH. Memories are injected from the second session in a project.
 
-    /plugin marketplace add thedotmack/claude-mem
-    /plugin install claude-mem
+Install command used (non-interactive; the API key is hidden from the installer):
 
-Then restart Claude Code and, in a terminal:
-
+    env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN DO_NOT_TRACK=1 CLAUDE_MEM_ONLINE_OPTIN=false \
+      npx -y claude-mem@17.3.2 install --ide claude-code --provider claude --runtime worker
     npx claude-mem telemetry disable
 
-Recommended `~/.claude-mem/settings.json` values (env vars override the file):
+Configuration (`~/.claude-mem/settings.json`):
 
 | Setting | Value | Why |
 |---|---|---|
+| `CLAUDE_MEM_PROVIDER` / `CLAUDE_MEM_CLAUDE_AUTH_METHOD` | `claude` / `subscription` | observer runs on the Claude Pro subscription; `~/.claude-mem/.env` holds no keys |
 | `CLAUDE_MEM_CONTEXT_OBSERVATIONS` | `20` | default 50; smaller session-start injection |
-| `CLAUDE_MEM_ONLINE_OPTIN` | `false` | no cloud account prompts |
-| `CLAUDE_MEM_SKIP_TOOLS` | default list plus `mcp__ai-orchestrator__delegate_task` | keeps raw, untrusted worker output out of memory. The MCP tool-name format here is **unverified** |
+| `CLAUDE_MEM_SKIP_TOOLS` | default list plus `mcp__ai-orchestrator__delegate_task`, `mcp__ai-orchestrator__dispatch_task` | raw, untrusted worker output is never captured (exact, case-insensitive tool-name match). `record_context` (verified facts) is still captured |
+| Cloud sync, telemetry | off | nothing leaves the machine |
 
-Things to check before relying on it:
-- **Billing (unverified):** the default observer is Claude Haiku. Confirm it runs on your Claude subscription and that no `ANTHROPIC_API_KEY` is visible to its worker process.
+Native Claude Code auto-memory stays enabled.
+
+**Billing rule (from its source):** with an `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` in the environment,
+Claude-Mem bills the API if there is no Claude login, or if Claude Code has approved that key
+(`customApiKeyResponses.approved`). Otherwise it uses the subscription. Today the key in the Claude Code
+environment is not approved, so the subscription is used. Approving it later would switch Claude-Mem to API
+billing. `ANTHROPIC_FALLBACK_API_KEY` (paid quota fallback) is not set.
+
+**Windows notes:**
+- The installer finds `bun` on PATH first and runs it with `execFile`. The npm `bun.cmd` shim then fails with
+  `spawn EINVAL`. Fix: the real `bun.exe` is copied to `~/.bun/bin`, and the install runs with that directory
+  first on PATH. The runtime (`doctor`) works with the normal PATH.
+- uv's GitHub download timed out. The pip-installed `uv.exe` is copied to `~/.local/bin`, where Claude-Mem looks.
+- These copies do not update with the npm and pip packages. Re-copy them after upgrading Bun or uv.
+
+Rules for this setup:
 - Do **not** install it into Cursor or Antigravity, even though it supports them. Their headless runs would be
   captured as memory, and unvetted context would be injected into workers.
-- It does not sync anything to the workers. Memories reach them only when Claude promotes them with `record_context`.
+- It does not sync anything to the workers. Memories reach them only when Claude verifies them and promotes them
+  with `record_context`.
 
 ## 4. Demonstration: context survives provider switch and restart
 
-Workspace `C:\Users\hp\canary-repo-4f5`. Step 1 already ran live on 2026-12-10 (`wf-analysis-agy-m`, Antigravity,
-correct answer).
+Workspace `C:\Users\hp\canary-repo-4f5`. **All five steps passed live on 2026-12-10** (results below the steps).
 
 1. **Analyze (done):** Antigravity identified the `max(prev_end, end)` bug.
 2. **Validate and record:** Claude checks the answer against the source, then:
@@ -118,6 +133,14 @@ correct answer).
 4. **Restart:** `/mcp` reconnect (new server process).
 5. **Check what survived:** `get_task_status wf-continue-cursor` is still SUCCESS, `.ai/TASKS.json` lists both
    tasks, and a dry run of a third task on the same files still shows the finding in `handoff_context`.
+
+Results (2026-12-10):
+- Step 3: the dry run's `handoff_context` listed `wf-analysis-agy-m/finding` (870 chars). Cursor (composer-2.5)
+  built on the `max(prev_end, end)` bug, which the objective did not name. SUCCESS, 74 s, 10,996 in / 3,661 out
+  tokens. Claude checked its 18 proposed test values against a fixed copy: 17 correct, 1 wrong (`total_booked`
+  is 99, not 100). Only the verified 11 tests were recorded as a `next_step`.
+- Step 5, after a `/mcp` restart: both tasks still SUCCESS with their attempts, `TASKS.json` listed all four tasks,
+  and a new task's dry run received both entries (1,471 chars).
 
 ## 5. Engineering skills
 
