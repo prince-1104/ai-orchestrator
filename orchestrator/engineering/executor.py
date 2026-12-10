@@ -62,17 +62,21 @@ class AttemptContext:
     probes: list[str]
     budget_max_s: float
     started_iso: str = ""
+    number: int = 1                      # 1 = implementation, 2 = preauthorized test-failure correction
+    corrections_left: int = 0
 
 
 class AttemptRunner:
     def __init__(self, *, store: EngStore, db: StateDB, state_db: StateDB, wt: WorktreeManager, registry: ProcessRegistry,
                  sched: Scheduler, budgets: BudgetManager, circuits: CircuitStore, quota: Any, clock: Clock,
-                 usage_log: Any, tracked: Callable[..., TrackedResult] = run_tracked,
+                 usage_log: Any, authorized: Callable[[str], bool], correct: Callable[..., Any] | None = None,
+                 tracked: Callable[..., TrackedResult] = run_tracked,
                  verify: Callable[..., dict[str, Any]] = run_profile, max_patch_chars: int = 6000):
         self.store, self.db, self.wt, self.registry, self.sched = store, db, wt, registry, sched
         self.state_db = state_db             # Phase 4C runtime database (attempts / reservations / quota)
         self.budgets, self.circuits, self.quota, self.clock = budgets, circuits, quota, clock
         self.usage_log, self.tracked, self.verify = usage_log, tracked, verify
+        self.authorized, self.correct = authorized, correct
         self.max_patch_chars = max_patch_chars
 
     # ------------------------------------------------------------------ entry (runs in a worker thread)
@@ -80,12 +84,13 @@ class AttemptRunner:
         handle = ExecutionHandle(ctx.task_id, ctx.attempt_id, worktree=ctx.worktree["path"])
         self.registry.add(handle)
         outcome: dict[str, Any] = {"state": REQUIRES_REVIEW, "reason": "orchestrator_error"}
+        self._current = (ctx, handle)                    # the correction replaces it
         try:
             outcome = self._run(ctx, handle)
         except BaseException as exc:                     # never lose a started worker's accounting
-            outcome = self._fail_safe(ctx, handle, exc)
+            outcome = self._fail_safe(*self._current, exc)
         finally:
-            self.registry.remove(handle)
+            self.registry.remove(self.registry.get(ctx.task_id) or handle)
             try:
                 self.sched.refresh(ctx.plan_id)
             except Exception:
@@ -94,6 +99,25 @@ class AttemptRunner:
 
     # ------------------------------------------------------------------ main flow
     def _run(self, ctx: AttemptContext, handle: ExecutionHandle) -> dict[str, Any]:
+        outcome = self._pass(ctx, handle)
+        while "correct" in outcome:
+            diagnosis = outcome.pop("correct")
+            if handle.cancel_requested:
+                break
+            nxt, refusal = self.correct(ctx, diagnosis) if self.correct else (None, "unavailable")
+            if nxt is None:
+                self.store.update_info(ctx.task_id, correction_refused=refusal)
+                break
+            ctx, handle = nxt, ExecutionHandle(ctx.task_id, nxt.attempt_id, worktree=ctx.worktree["path"])
+            self.registry.add(handle)
+            self._current = (ctx, handle)
+            outcome = self._pass(ctx, handle)
+        if "pending" in outcome:                  # failed verification and no (further) correction
+            return self._finish(ctx, FAILED, "mechanical_verification_failed", outcome["pending"]["evidence"],
+                                verification=outcome["pending"]["verification"])
+        return outcome
+
+    def _pass(self, ctx: AttemptContext, handle: ExecutionHandle) -> dict[str, Any]:
         wt_path, repo = ctx.worktree["path"], ctx.repo
         before = snapshot(wt_path)
         integ_before = git_integrity(wt_path)
@@ -106,11 +130,16 @@ class AttemptRunner:
             self._handle_row(ctx, h, timeout, started_at)
             self.budgets.mark_running(ctx.attempt_id)
 
+        def heartbeat(h: ExecutionHandle) -> None:      # expiry / revocation stops a running worker
+            self.budgets.heartbeat(ctx.attempt_id)
+            if not self.authorized(ctx.session_id):
+                h.request_cancel("authorization_ended")
+
         res = self.tracked(
             ctx.prepared["command"], ctx.prepared["args"], cwd=wt_path, env=ctx.prepared["env"], timeout=timeout,
             handle=handle, max_output_bytes=ctx.prepared["max_output_bytes"],
             value_flags=ctx.prepared["value_flags"], allow_flag_values=ctx.prepared["allow_flag_values"],
-            on_started=on_started, heartbeat=lambda h: self.budgets.heartbeat(ctx.attempt_id))
+            on_started=on_started, heartbeat=heartbeat)
 
         if res.launch_error and handle.pid is None:       # the worker never ran: nothing to review, nothing counted
             self.budgets.release(ctx.attempt_id)
@@ -164,6 +193,11 @@ class AttemptRunner:
                 return self._finish(ctx, REQUIRES_REVIEW, "provider_failed_after_changes", evidence)
             return self._finish(ctx, FAILED, f"provider_failed:{result.error_category}", evidence)
         self._persist_attempt(ctx, result, "success", None)
+        if ctx.number > 1:
+            weakened = self._base_tests_changed(ctx, report)
+            if weakened:
+                return self._finish(ctx, REQUIRES_REVIEW, "correction_modified_existing_tests",
+                                    {**evidence, "tests": weakened[:10]})
         if report.change_count == 0:
             return self._finish(ctx, FAILED, "no_changes_produced", evidence)
 
@@ -172,13 +206,46 @@ class AttemptRunner:
             commit = self.wt.commit(ctx.task_id, f"ai task {ctx.task_id}")
         except GitError as exc:
             return self._finish(ctx, REQUIRES_REVIEW, "commit_failed", {**evidence, "detail": str(exc)[:200]})
-        self.store.transition(ctx.task_id, VERIFYING, "worker finished within boundary", expect=RUNNING,
-                              info={"commit": commit})
+        if ctx.number == 1:
+            self.store.transition(ctx.task_id, VERIFYING, "worker finished within boundary", expect=RUNNING,
+                                  info={"commit": commit})
+        else:
+            self.store.update_info(ctx.task_id, commit=commit)
         verification = self._verify(ctx, report, commit, evidence)
         state = COMPLETED if verification["levels"]["mechanical_verification_passed"] else FAILED
         reason = "mechanical_verification_passed" if state == COMPLETED else "mechanical_verification_failed"
         self.wt.store.update_worktree(ctx.task_id, state="verified" if state == COMPLETED else "failed_verification")
+        if state == FAILED and ctx.corrections_left > 0:
+            diagnosis = self._diagnose(verification)
+            if diagnosis:
+                return {"correct": diagnosis,
+                        "pending": {"evidence": {**evidence, "commit": commit}, "verification": verification}}
         return self._finish(ctx, state, reason, {**evidence, "commit": commit}, verification=verification)
+
+    # ------------------------------------------------------------------ correction eligibility
+    @staticmethod
+    def _diagnose(verification: dict[str, Any]) -> str | None:
+        """Only a plain, fully-observed test failure is correctable: no timeout, launch error, unconfirmed process,
+        or files left behind by verification. Returns the compact diagnosis for the worker."""
+        cmds = verification["results"]["commands"]
+        dirty = verification["git_status_after_verification"]
+        bad = [c for c in cmds if c["required"] and c["status"] != "passed"]
+        if (not bad or dirty["modified_tracked"] or dirty["untracked"]
+                or any(c["status"] != "failed" or not c.get("termination_confirmed") for c in bad)):
+            return None
+        return "\n".join(f"[{c['id']}] exit {c.get('exit_code')}\n{c.get('output_tail', '')[-1200:]}" for c in bad[:2])
+
+    def _base_tests_changed(self, ctx: AttemptContext, report: boundary.BoundaryReport) -> list[str]:
+        """Tests that existed before the task may not be edited by a correction (no passing by weakening)."""
+        out = []
+        for rel in [*report.changes.get("modified", []), *report.changes.get("deleted", [])]:
+            parts = rel.lower().split("/")
+            if not (set(parts[:-1]) & {"test", "tests", "__tests__"} or parts[-1].startswith("test_")
+                    or ".test." in parts[-1] or ".spec." in parts[-1] or "_test." in parts[-1]):
+                continue
+            if git(ctx.repo, ["cat-file", "-e", f"{ctx.worktree['base_commit']}:{rel}"], check=False).code == 0:
+                out.append(rel)
+        return out
 
     # ------------------------------------------------------------------ verification
     def _verify(self, ctx: AttemptContext, report: boundary.BoundaryReport, commit: str,
@@ -251,13 +318,13 @@ class AttemptRunner:
                 "actual_model, requested_effort, quota_groups, quota_snapshot_refs, input_tokens, output_tokens, "
                 "duration_s, status, error_category, failure_kind, fallback_reason, started_at, final) "
                 "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
-                (ctx.attempt_id, ctx.task_id, 1, ctx.provider, ctx.model, result.actual_model or "unknown",
+                (ctx.attempt_id, ctx.task_id, ctx.number, ctx.provider, ctx.model, result.actual_model or "unknown",
                  ctx.effort_label, ",".join(ctx.groups), ",".join(str(x) for x in ctx.snapshot_refs),
                  result.input_tokens, result.output_tokens, result.duration_s, status,
                  result.error_category if kind else "none", kind.value if kind else None, None,
                  ctx.started_iso or iso(self.clock.now())))
         self.usage_log.record({"task_id": ctx.attempt_id, "logical_task_id": ctx.task_id, "attempt_id": ctx.attempt_id,
-                               "attempt_number": 1, "provider": ctx.provider, "requested_model": ctx.model,
+                               "attempt_number": ctx.number, "provider": ctx.provider, "requested_model": ctx.model,
                                "mode": "implementation", "status": status,
                                "failure_kind": kind.value if kind else None, "duration_s": result.duration_s,
                                "input_tokens": result.input_tokens, "output_tokens": result.output_tokens,

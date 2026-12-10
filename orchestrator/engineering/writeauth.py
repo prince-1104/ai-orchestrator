@@ -132,6 +132,10 @@ class WriteAuthorizer:
             rows = [r for r in rows if not r["revoked_at"] and parse_ts(r["expires_at"]) > now]
         return rows
 
+    def active(self, session_id: str) -> bool:
+        """Still unexpired and unrevoked (polled while a worker runs)."""
+        return any(s["session_id"] == session_id for s in self.sessions(active_only=True))
+
     def canary(self, provider: str) -> dict[str, Any] | None:
         with self.store.db.read() as c:
             r = c.execute("SELECT * FROM eng_write_canary WHERE provider=?", (provider,)).fetchone()

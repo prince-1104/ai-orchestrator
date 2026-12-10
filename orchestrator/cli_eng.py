@@ -15,14 +15,15 @@ from typing import Any
 
 from .cli_mcp import _confirm, _emit, _store
 from .clock import SystemClock
-from .engineering import integration
-from .engineering.gitutil import GitError
+from .engineering import autonomy, integration
+from .engineering.gitutil import GitError, git
 from .engineering.scheduler import Scheduler
 from .engineering.tasks import CANCELLED, FAILED, REQUIRES_REVIEW, EngStore, InvalidTransition
 from .engineering.worktree import WorktreeError, WorktreeManager
-from .engineering.writeauth import WRITE_PROVIDERS, WriteAuthorizer
+from .engineering.verify import load_profiles
+from .engineering.writeauth import MAX_CONCURRENCY, MAX_SESSION_ATTEMPTS, WRITE_PROVIDERS, WriteAuthorizer
 from .errors import ConfigError
-from .mcp_server.authorization import AuthorizationDenied
+from .mcp_server.authorization import AuthorizationDenied, grant_session
 from .mcp_server.settings import load_settings
 from .mcp_server.workspace import WorkspaceError, canonicalize
 
@@ -76,8 +77,102 @@ def grant_write(config, args) -> int:
     return 0
 
 
+def grant_autonomous(config, args) -> int:
+    """Validate everything first, confirm once, then create the sessions. Nothing is created on any refusal."""
+    settings, mstore, store, wt, auth, clock = _stores(config, args.mcp_config)
+
+    def deny(code: str, detail: str):
+        raise AuthorizationDenied(code, detail)
+
+    canonical = canonicalize(args.workspace)
+    if not any(canonical == canonicalize(w) for w in mstore.workspaces()):
+        deny("workspace_not_authorized", "allowlist the repository first (mcp-auth allow-workspace)")
+    now = clock.now()
+    if auth.sessions(active_only=True) and any(s["repo"] == canonical for s in auth.sessions(active_only=True)) \
+            or any(s["workspace"] == canonical for s in mstore.sessions(active_only=True)):
+        deny("session_already_active", "revoke the existing sessions first (mcp-auth revoke; mcp-auth revoke-write)")
+    if not 0 < args.minutes <= settings.auth("max_session_minutes"):
+        deny("session_too_long", f"minutes must be in (0, {settings.auth('max_session_minutes')}]")
+    if not 0 <= args.analysis_budget <= settings.auth("max_session_attempts"):
+        deny("too_many_attempts", f"analysis budget must be 0..{settings.auth('max_session_attempts')}")
+    scope = [x for t in args.task_id for x in (t, f"{t}.*")] if args.task_id else None
+    repo = base = None
+    if args.analysis_only:
+        if args.analysis_budget < 1:
+            deny("empty_session", "an analysis-only session needs an analysis budget")
+        if args.dev_branch or args.budget:
+            deny("analysis_only", "--analysis-only takes no writing budget and no development branch")
+    else:
+        if not settings.eng("live_write_enabled"):
+            deny("live_write_disabled", "engineering.live_write_enabled is false; run the canaries first, or use "
+                                        "--analysis-only")
+        cap = int(settings.eng("max_write_concurrency"))
+        if not 1 <= args.concurrency <= min(cap, MAX_CONCURRENCY):
+            deny("concurrency_too_high", f"concurrency must be 1..{min(cap, MAX_CONCURRENCY)}")
+        if not 1 <= args.budget <= MAX_SESSION_ATTEMPTS:
+            deny("too_many_attempts", f"--budget must be 1..{MAX_SESSION_ATTEMPTS}")
+        if not 0 <= args.corrections <= autonomy.MAX_CORRECTIONS:
+            deny("too_many_corrections", f"--corrections must be 0..{autonomy.MAX_CORRECTIONS}")
+        if not args.allow_path or not args.profile:
+            deny("boundary_required", "writing needs --allow-path and --profile")
+        unknown = sorted(set(args.profile) - set(load_profiles(settings.eng("verification_config"))))
+        if unknown:
+            deny("unknown_verification_profile", f"not in the verification configuration: {unknown}")
+        from .runtime import build_runtime
+
+        rt = build_runtime(config)
+        for p in args.provider:
+            if not rt.quota.overage_confirmed(p):
+                deny("overage_protection_unconfirmed", f"{p}: python -m orchestrator quota confirm-overage")
+            if not auth.canary(p):
+                deny("write_canary_missing", f"{p}: no recorded writing canary")
+        repo = WorktreeManager.validate_repo(canonical)
+        base = WorktreeManager.head(repo)
+        if args.dev_branch:
+            autonomy.validate_dev_branch(repo, args.dev_branch)
+            head = autonomy.ref_head(repo, args.dev_branch)
+            if autonomy.checked_out(repo, args.dev_branch):
+                deny("dev_branch_checked_out", "the development branch must not be checked out")
+            if head and git(repo, ["merge-base", "--is-ancestor", base, head], check=False).code != 0:
+                deny("dev_branch_stale", "the development branch does not contain the current HEAD")
+    summary = (f"Start an AUTONOMOUS session (no further per-task approval):\n  repository : {canonical}\n"
+               f"  providers  : {args.provider}\n  duration   : {args.minutes} minute(s)\n"
+               f"  plan scope : {args.task_id or 'any in the repository'}\n  analysis   : {args.analysis_budget} attempt(s)\n")
+    if not args.analysis_only:
+        summary += (f"  writing    : {args.budget} attempt(s), {args.concurrency} concurrent, "
+                    f"{args.corrections} correction(s)/task\n  base commit: {base}\n  allowed    : {args.allow_path}\n"
+                    f"  profiles   : {args.profile}\n  integration: "
+                    + (f"verified plans merge into {args.dev_branch} WITHOUT further review (never main, never pushed)"
+                       if args.dev_branch else "manual") + "\nGit worktrees are NOT an OS sandbox.\n")
+    if not _confirm(summary, "autonomous"):
+        _emit({"error": "confirmation_required", "detail": "needs an interactive terminal and typed confirmation; "
+                                                           "nothing was changed"})
+        return 2
+    out: dict[str, Any] = {}
+    if not args.analysis_only:
+        row = auth.create_session(repo=canonical, base_commit=base, providers=args.provider,
+                                  modes=["implementation", "testing"], allowed_paths=args.allow_path,
+                                  protected_paths=args.protect_path or [], max_attempts=args.budget,
+                                  max_concurrency=args.concurrency, max_calls_per_hour=args.budget,
+                                  verification_profiles=args.profile, minutes=args.minutes, task_ids=args.task_id,
+                                  note="autonomous")
+        if args.dev_branch and autonomy.ref_head(repo, args.dev_branch) is None:
+            git(repo, ["branch", "--no-track", args.dev_branch, base])
+        autonomy.record(store, session_id=row["session_id"], repo=canonical, dev_branch=args.dev_branch,
+                        max_corrections=args.corrections)
+        out.update(write_session=row["session_id"], expires_at=row["expires_at"], dev_branch=args.dev_branch)
+    if args.analysis_budget:
+        row = grant_session(mstore, settings, workspace=canonical, providers=args.provider, task_ids=scope,
+                            minutes=args.minutes, max_attempts=args.analysis_budget, note="autonomous")
+        out.update(analysis_session=row["session_id"], expires_at=row["expires_at"])
+    _emit({"autonomous": out})
+    return 0
+
+
 def run_auth_write(config, args) -> int:
     action = args.action
+    if action == "autonomous":
+        return grant_autonomous(config, args)
     if action == "grant-write":
         return grant_write(config, args)
     settings, mstore, store, wt, auth, clock = _stores(config, getattr(args, "mcp_config", None))
@@ -107,7 +202,7 @@ def cmd_eng(config, args) -> int:
         return _run_eng(config, args)
     except (WorkspaceError, AuthorizationDenied) as exc:
         _emit({"error": exc.code, "detail": exc.detail})
-    except (integration.IntegrationError, WorktreeError) as exc:
+    except (integration.IntegrationError, autonomy.AutonomyError, WorktreeError) as exc:
         _emit({"error": exc.code, "detail": exc.detail})
     except (ConfigError, GitError, InvalidTransition) as exc:
         _emit({"error": type(exc).__name__, "detail": str(exc)})

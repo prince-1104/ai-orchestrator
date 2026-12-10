@@ -49,7 +49,8 @@ class Authorizer:
             return "session_workspace_mismatch"
         if s["mode"] != "analysis":
             return "session_mode_mismatch"
-        if s["task_ids"] is not None and task_id not in s["task_ids"]:
+        if s["task_ids"] is not None and not any(           # "<plan>.*" covers that plan's subtasks
+                task_id == t or (t.endswith(".*") and task_id.startswith(t[:-1])) for t in s["task_ids"]):
             return "task_not_in_session_scope"
         if s["attempts_used"] >= s["max_attempts"]:
             return "session_attempts_exhausted"

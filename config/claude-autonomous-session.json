@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "disableBypassPermissionsMode": "disable",
+    "deny": [
+      "Bash(*git push*)",
+      "PowerShell(*git push*)",
+      "Bash(*git -* push*)",
+      "PowerShell(*git -* push*)",
+      "Bash(*gh pr merge*)",
+      "PowerShell(*gh pr merge*)"
+    ]
+  }
+}

@@ -48,6 +48,11 @@ class ProposedDenyRules(unittest.TestCase):
         "git status", "git diff --stat", "python -m unittest discover -s tests",
         f"{PY} -m unittest tests.test_eng_core", "ls docs", "python -m orchestrator doctor",
         "python -m orchestrator route --task-type backend", "git log --oneline",
+        # Phase 4F: over-blocked by the previous 63 rules (the repository path itself contains "orchestrator")
+        "git diff orchestrator/cli_eng.py", "git log -- orchestrator/cli_mcp.py",
+        'grep -rn "def execute " C:/Users/hp/ai-orchestrator/orchestrator',
+        'cat C:/Users/hp/ai-orchestrator/docs/x.md | grep "eng "', "sqlite3 app.db .tables",
+        "git add scripts/register-mcp.ps1 scripts/install-skill.ps1", "git push origin main",
     ]
 
     def test_file_is_valid_and_not_an_applied_setting(self):
@@ -66,6 +71,49 @@ class ProposedDenyRules(unittest.TestCase):
     def test_state_and_config_files_are_protected_from_edits(self):
         for f in ("runtime/**", "config/mcp.json", "config/quota.json", "config/verification.local.json"):
             self.assertIn(f"Edit(//c/Users/hp/ai-orchestrator/{f})", RULES)
+
+    def test_worktrees_stay_readable_but_state_databases_do_not(self):
+        self.assertIn("Read(//c/Users/hp/ai-orchestrator/runtime/*.db*)", RULES)
+        self.assertNotIn("Read(//c/Users/hp/ai-orchestrator/runtime/**)", RULES)
+
+    def test_policy_and_settings_files_cannot_be_edited(self):
+        for f in ("config/mcp.local.json", "config/model_registry.json", "config/orchestrator.json",
+                  "config/claude-permissions.proposed.json"):
+            self.assertIn(f"Edit(//c/Users/hp/ai-orchestrator/{f})", RULES)
+        self.assertIn("Edit(~/.claude/settings.json)", RULES)
+
+    def test_auto_mode_allows_exactly_the_mcp_tools_and_disables_bypass(self):
+        perms = json.loads((ROOT / "config" / "claude-permissions.proposed.json").read_text(encoding="utf-8"))["permissions"]
+        self.assertEqual((perms["defaultMode"], perms["disableBypassPermissionsMode"]), ("auto", "disable"))
+        source = (ROOT / "orchestrator" / "mcp_server" / "tools.py").read_text(encoding="utf-8")
+        names = re.findall(r'"(\w+)"', source[source.index("TOOL_NAMES = ("):source.index("INSTRUCTIONS = (")])
+        self.assertEqual(sorted(perms["allow"]), sorted(f"mcp__ai-orchestrator__{n}" for n in names))
+        self.assertEqual(len(names), 13)
+
+    def test_autonomous_sessions_deny_pushing(self):
+        rules = json.loads((ROOT / "config" / "claude-autonomous-session.json").read_text(encoding="utf-8"))
+        self.assertIn("Bash(*git push*)", rules["permissions"]["deny"])
+
+    def test_operator_apply_script_merges_without_removing_rules(self):
+        import importlib.util
+        import tempfile
+
+        spec = importlib.util.spec_from_file_location("apply_cs", ROOT / "scripts" / "apply_claude_settings.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "settings.json"          # two concatenated objects, as found on the operator's machine
+            p.write_text('{"theme":"dark","skipDangerousModePermissionPrompt":true}\n\n'
+                         '{"permissions":{"deny":["Bash(x)"]}}', encoding="utf-8")
+            self.assertEqual(mod.load(p)[1], 2)
+            self.assertEqual(mod.main(["--settings", str(p)]), 0)
+            self.assertIn("skipDangerous", p.read_text(encoding="utf-8"))          # dry run changes nothing
+            mod.main(["--settings", str(p), "--apply"])
+            new = json.loads(p.read_text(encoding="utf-8"))
+        self.assertNotIn("skipDangerousModePermissionPrompt", new)
+        self.assertEqual(new["theme"], "dark")
+        self.assertIn("Bash(x)", new["permissions"]["deny"])
+        self.assertIn("Bash(*mcp-auth*)", new["permissions"]["deny"])
 
     def test_live_write_flag_ships_disabled(self):
         cfg = json.loads((ROOT / "config" / "mcp.json").read_text(encoding="utf-8"))

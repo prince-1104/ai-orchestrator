@@ -16,7 +16,7 @@ from typing import Any
 from ..clock import Clock, iso
 from .gitutil import GitError, git, porcelain
 from .scheduler import Scheduler, ancestors, topological_order
-from .tasks import COMPLETED, EngStore, Subtask
+from .tasks import COMPLETED, WRITE_MODES, EngStore
 from .worktree import WorktreeManager
 
 
@@ -37,6 +37,7 @@ def prepare(store: EngStore, wt: WorktreeManager, sched: Scheduler, clock: Clock
     repo = Path(plan["workspace"])
     specs = sched.specs(plan_id)
     order, _ = topological_order(specs)
+    order = [sid for sid in order if specs[sid].execution_mode in WRITE_MODES]     # read-only tasks have no branch
     entries, conflicts, risks = [], [], []
     for sid in order:
         t = tasks[sid]

@@ -65,7 +65,7 @@ def cmd_mcp_auth(config, args) -> int:
 
 
 def _run(config, args) -> int:
-    if args.action in ("grant-write", "write-status", "revoke-write", "canary-pass", "canary-clear"):
+    if args.action in ("autonomous", "grant-write", "write-status", "revoke-write", "canary-pass", "canary-clear"):
         from .cli_eng import run_auth_write
 
         return run_auth_write(config, args)
@@ -156,4 +156,18 @@ def register(sub: argparse._SubParsersAction) -> None:
     cp.add_argument("--cli-version")
     cc = s.add_parser("canary-clear", help="forget canary evidence for a provider")
     cc.add_argument("--provider", choices=LIVE_PROVIDERS, required=True)
+    au = s.add_parser("autonomous", help="Phase 4F: one preauthorized autonomous session (interactive confirmation)")
+    au.add_argument("--workspace", required=True)
+    au.add_argument("--minutes", type=float, required=True)
+    au.add_argument("--provider", action="append", choices=LIVE_PROVIDERS, required=True)
+    au.add_argument("--task-id", action="append", help="plan id scope (repeatable); default: any plan")
+    au.add_argument("--budget", type=int, default=0, help="writing attempts, corrections included")
+    au.add_argument("--analysis-budget", type=int, default=2, help="read-only provider attempts")
+    au.add_argument("--allow-path", action="append")
+    au.add_argument("--protect-path", action="append")
+    au.add_argument("--profile", action="append")
+    au.add_argument("--concurrency", type=int, default=1)
+    au.add_argument("--corrections", type=int, default=1, help="test-failure corrections per task (0 or 1)")
+    au.add_argument("--dev-branch", help="ai-dev/... branch preauthorized for integration; omit to integrate by hand")
+    au.add_argument("--analysis-only", action="store_true", help="no write session (use until write canaries pass)")
     p.set_defaults(func=cmd_mcp_auth)

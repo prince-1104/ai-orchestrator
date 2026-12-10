@@ -15,12 +15,13 @@ Security stance
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import re
 from typing import Any, Callable
 
-from ..clock import Clock, SystemClock
+from ..clock import Clock, SystemClock, parse_ts
 from ..config import Config, PROVIDER_NAMES
 from ..coordinator import Coordinator
 from ..routing.context import build_router
@@ -394,6 +395,12 @@ class OrchestratorService:
         chk = self._decision_check(spec, sh, decision_id)
         if not chk.get("ok"):
             return chk
+        remaining = (parse_ts(session["expires_at"]) - self.clock.now()).total_seconds()
+        if remaining < 10:
+            return _err("session_expired", "the operator's execution session is about to expire", live_authorized=False)
+        b = rt.budgets.s                  # no attempt (or fallback) may outlive the session
+        rt.budgets.s = dataclasses.replace(b, max_attempt_seconds=min(b.max_attempt_seconds, remaining),
+                                           max_task_seconds=min(b.max_task_seconds, remaining))
         # a task id may pre-exist (CLI, or an earlier blocked request); only an unattempted blocked one is reusable
         prior = rt.tasks.get(spec.task_id)
         if prior is not None and self.store.get_execution(task_id=spec.task_id) is None and not (

@@ -247,6 +247,9 @@ CREATE TABLE IF NOT EXISTS eng_executions (
 CREATE TABLE IF NOT EXISTS eng_proposals (
   proposal_id TEXT PRIMARY KEY, plan_id TEXT NOT NULL, json TEXT NOT NULL, status TEXT NOT NULL,
   created_at TEXT NOT NULL, approved_at TEXT, applied_at TEXT);
+CREATE TABLE IF NOT EXISTS eng_autonomy (
+  session_id TEXT PRIMARY KEY, repo TEXT NOT NULL, dev_branch TEXT, max_corrections INTEGER NOT NULL,
+  created_at TEXT NOT NULL);
 """
 
 

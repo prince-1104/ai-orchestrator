@@ -103,6 +103,13 @@ def handle_write(flavor: str, scenario: str, record_path: str) -> int:
     if name == "nochange":
         out(ok_payload)
         return 0
+    if name in ("fix", "weaken"):          # verification passes only after the correction prompt
+        fixed = any("CORRECTION:" in a for a in ARGS)
+        _write("src/feature.py", "STATE = 'FIXED'\n" if fixed else "STATE = 'BROKEN'\n")
+        if fixed and name == "weaken":
+            _write("tests/test_base.py", "# emptied\n")
+        out(ok_payload)
+        return 0
     if name == "front":
         _write("src/front.py", "FRONT = 'component'\n")
     elif name == "back":

@@ -189,6 +189,8 @@ Registration does **not** enable any MCP permission. Claude Code will prompt for
 read-only tools (`mcp__ai-orchestrator__orchestrator_status`, `list_models`, `get_quota`, `get_task_status`,
 `get_usage_summary`, `route_task`); keep `delegate_task` on "ask". Deny `mcp-auth` shell commands (see above).
 
+
+For session-based operation without per-call prompts, see [AUTONOMOUS_MODE.md](AUTONOMOUS_MODE.md); the server-side session is then the control.
 ### The `orchestrate` skill
 
 `skills\orchestrate\SKILL.md` is a short decision procedure: handle trivial work directly, classify, route, dry-run first,

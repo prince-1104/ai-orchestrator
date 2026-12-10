@@ -23,7 +23,7 @@
   },
   "engineering": {
     "live_write_enabled": false,
-    "max_write_concurrency": 1,
+    "max_write_concurrency": 2,
     "require_head_equals_base": true,
     "max_plan_subtasks": 32,
     "max_diff_files": 50,
