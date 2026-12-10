@@ -1,0 +1,86 @@
+# Completion plan: tracker
+
+Resume from this file after a restart or compaction. Baseline: `main` = `d7fa5cf`. Work branch: `feat/completion`.
+Status labels: **LIVE** (verified with real providers), **FAKE** (tested with fake CLIs only), **BUILT** (implemented,
+not exercised), **OPERATOR** (waiting on an operator action), **SKIP** (optional, decided against).
+
+## Status matrix
+
+| Capability | Status | Evidence / note |
+|---|---|---|
+| Analysis delegation, answer delivery (Cursor, Antigravity) | LIVE | 2026-12-10 canaries, docs/WORKFLOW.md §1 |
+| Shared `.ai/` context, provider switch, MCP restart | LIVE | docs/WORKFLOW.md §4 |
+| Provider auth, discovery, Antigravity quota refresh | LIVE | `orchestrator_status` all ok; `get_quota refresh` 100% / 99.8% |
+| Billing guards (no paid fallback, overage confirmed both) | LIVE + FAKE | status: `paid_api_fallback false`; 65 guard/quota tests pass |
+| Routing across task classes | LIVE (dry runs) | matrix below |
+| Professional skills, conflict rules | LIVE (installed, listed in session) | inventory below |
+| Claude-Mem search | LIVE (FTS5, 0.33 s) | capture: OPERATOR (restart Claude Code) |
+| Writing in worktrees, boundary checks, verification, correction | FAKE | OPERATOR batch below |
+| Parallel writers (2), dependent task inheritance | FAKE | plans ready: docs/canary_plan.parallel.json |
+| Cursor Auto | OPERATOR, optional | low value: lacks `reasoning_standard`/`test_design` |
+| I Have ADHD skill, OmniRoute | SKIP | no gap they fill (see Decisions) |
+
+## Routing matrix (2026-12-10, `route_task`, canary repo)
+| Class | Result |
+|---|---|
+| trivial (explain a function) | DIRECT_EXECUTION: Claude |
+| simple docs / unit tests | antigravity hydrogen-low, effort low (fallback cursor grok-4.5) |
+| moderate CRUD / UI component | antigravity hydrogen-medium, effort medium (fallback composer-2.5) |
+| simple debugging | NO_ELIGIBLE: Claude does it (acceptable: cheaper than delegating) |
+| complex architecture / race debugging | hydrogen-high but APPROVAL_REQUIRED: preferred Sonnet/Codex sit in `cursor_other_models`, latched exhausted on a stale 12-09 snapshot. Fresh `quota set` clears or confirms it |
+| critical security review | NO_ELIGIBLE: Claude keeps it (intended) |
+
+No router change: behaviour matches the intended tiers once quota evidence is fresh.
+
+## Skills inventory (`~/.claude/skills`, plus global `~/.claude/CLAUDE.md`)
+- orchestrate (repo); Superpowers @22f0b46: writing-plans, test-driven-development, systematic-debugging,
+  verification-before-completion, requesting-code-review, receiving-code-review.
+- ECC @4adeee6 (skills only): api-design, backend-patterns, postgres-patterns, database-migrations, python-patterns,
+  typescript-patterns, deployment-patterns, secure-coding (= ECC security-review, renamed: clashes with built-in).
+- ui-ux-pro-max @95b29e8 (skill only, stdlib Python, no network).
+- Each third-party SKILL.md starts with a `<!-- local-adaptation -->` note. No hooks added (`settings.json` hooks: []).
+- Always-loaded cost: ~4 k chars of descriptions + 390-word global rules (~1.5 k tokens). Disk: 8.4 MB (3.5 MB UI/UX data).
+
+## Decisions
+- Superpowers selective copy, no SessionStart hook. Dropped: brainstorming (approval gate), subagent-driven-development,
+  executing-plans (depends on it), dispatching-parallel-agents, using-git-worktrees, finishing-a-development-branch.
+- ECC skills only (no hooks, agents, daemon). Karpathy principles + hierarchy in global CLAUDE.md.
+- Claude-Mem: `CLAUDE_MEM_CHROMA_ENABLED=false`. Measured: Chroma prewarm (uvx: Python 3.13 + onnxruntime + chromadb)
+  timed out at 120 s, each search then blocked 45 s; free RAM was 781 MB of 7.8 GB. FTS5 keyword search answers in 0.33 s.
+  `inspect_task` added to the skip list (worker diffs never become memory).
+- `~/.local/bin` (uv/uvx) appended to the user PATH, as uv's installer would.
+- I Have ADHD skipped: output-style rules only, overlap the concise-report rules, ships hooks.
+- OmniRoute skipped: routing, quota and fallback already exist; no measured gap.
+- `config/` is edit-protected: config changes go to the operator.
+
+## Resource measurements (idle, 2026-12-10)
+Claude-Mem worker (bun) 114 MB WS / 327 MB private; orchestrator MCP server ~25 MB; claude-mem MCP shim 16 MB.
+Claude Code processes 648 MB total. Worker memory and tokens per run: to measure during Milestone F.
+
+## Blockers and operator actions
+1. **API key in the launch environment.** Interactive sessions honour your earlier rejection (Pro login), but plain
+   `claude` commands from that environment report `authMethod: api_key`. Use `start-autonomous.ps1` (strips it) and
+   remove the key from the terminal/launcher settings. Verify: `claude auth status` → `claude.ai`.
+2. **Operator batch for Milestone F** (PowerShell, in `C:\Users\hp\ai-orchestrator`):
+   1. Set `"live_write_enabled": true` in `config\mcp.json`, then `/mcp` reconnect in Claude.
+   2. Grant two canaries (each asks for confirmation):
+      - `.venv-mcp\Scripts\python.exe -m orchestrator mcp-auth grant-write --canary --workspace C:\Users\hp\canary-repo-4f5 --provider cursor --task-id intervals-fix-1.fix-merge --allow-path scheduling/intervals.py --profile canary-unit --minutes 60`
+      - `.venv-mcp\Scripts\python.exe -m orchestrator mcp-auth grant-write --canary --workspace C:\Users\hp\canary-repo-4f5 --provider antigravity --task-id readme-1.readme --allow-path README.md --profile canary-unit --minutes 60`
+   3. Optional: fresh Cursor usage from cursor.com → `quota set --group cursor_other_models --window monthly --remaining N --reset-date 2026-12-18 --evidence "dashboard <time>"` (and the same for `cursor_first_party`).
+   4. `.\scripts\install-skill.ps1 -Apply` (updated orchestrate skill; my run was denied).
+3. After both canaries pass: `mcp-auth canary-pass` per provider, then one `start-autonomous.ps1` session for the
+   parallel/dependent plan and the benchmark.
+
+## Milestones
+- [x] A. Operational readiness (auth, MCP user scope, guard tests 65/65, discovery, quota refresh). Cursor Auto: optional.
+- [x] B/C. Skills installed selectively; global hierarchy; inventory verified; no new hooks.
+- [~] D. Context/memory: `.ai/` flow LIVE (WORKFLOW §4); Claude-Mem retrieval in the orchestrate skill; capture after restart.
+- [x] E. Route matrix recorded; no router change needed.
+- [ ] F. Real coding: canaries → parallel + dependent → integration into `ai-dev/`. Waiting on operator batch.
+- [~] G. Idle measurements done; per-run tokens/memory during F.
+- [ ] H. Benchmark.
+- [x] Everyday quick start: docs/QUICKSTART.md.
+
+## Log
+- 2026-12-10: plan approved; inspection done. Skills installed; global rules written; Claude-Mem fixed (PATH, Chroma off);
+  route matrix; canary plans fixed (`canary-unit`, moderate) and added (readme, parallel); canary repo `.ai/` committed.

@@ -6,7 +6,7 @@
       "subtask_id": "fix-merge",
       "objective": "Fix merge_intervals in scheduling/intervals.py so a range fully contained in the previous merged range no longer shrinks it (keep the larger end). Change only that function.",
       "task_type": "debugging",
-      "complexity": "simple",
+      "complexity": "moderate",
       "risk_level": "low",
       "execution_mode": "implementation",
       "allowed_paths": ["scheduling/intervals.py"],
@@ -17,7 +17,7 @@
         "total_booked([(9, 17), (12, 13)]) == 8",
         "python -m unittest discover -s tests passes (5 tests)"
       ],
-      "verification_profile": "unit",
+      "verification_profile": "canary-unit",
       "preferred_provider": "cursor",
       "max_duration_s": 300
     }
