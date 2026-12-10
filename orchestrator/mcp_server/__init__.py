@@ -13,4 +13,4 @@ operator CLI (``mcp-auth``) and most tests run on the harness's own interpreter.
 """
 
 SERVER_NAME = "ai-orchestrator"
-SERVER_VERSION = "4d.1"
+SERVER_VERSION = "4e.1"

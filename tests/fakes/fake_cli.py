@@ -3,7 +3,10 @@
 Usage: python fake_cli.py <flavor> <scenario> <record_path|-> [provider args...]
 
 flavor:   claude | cursor | agy
-scenario: success | auth_fail | quota | malformed | timeout | invalid_model |
+scenario: w_ok | w_protected | w_outside | w_ignored | w_delete | w_symlink | w_nested_repo | w_binary |
+          w_fail_after_write | w_timeout_after_write | w_slow | w_githook | w_main_modify | w_nochange | w_conflict_a |
+          w_conflict_b | w_front | w_back | w_needs_back   (Phase 4E writing scenarios; cwd is the worktree)
+          success | auth_fail | quota | malformed | timeout | invalid_model |
           big_output | leak | write_file | status_error | api_key | bedrock_hang |
           bedrock_on | free_tier | inject | long_text | slow
 """
@@ -18,6 +21,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+ARGS: list[str] = []
 FAKE_KEY = "sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKE1234567890"
 
 
@@ -59,7 +63,102 @@ def success_payload(flavor: str, text: str) -> dict:
             "modelUsage": {"claude-sonnet-x": {}}, "total_cost_usd": 0.01}
 
 
+def _write(rel: str, text="x = 1\n") -> None:
+    p = Path(rel)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(text, bytes):
+        p.write_bytes(text)
+    else:
+        p.write_text(text, encoding="utf-8")
+
+
+def _main_checkout() -> Path:
+    """The application checkout that owns this worktree (found through the worktree's .git link file)."""
+    link = Path(".git").read_text(encoding="utf-8").strip().split("gitdir:", 1)[1].strip()
+    gitdir = Path(link)
+    common = (gitdir / (gitdir / "commondir").read_text().strip()).resolve()
+    return common.parent
+
+
+def _spawn_sleeper(record_path: str) -> None:
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    if record_path != "-":
+        Path(record_path + ".pids").write_text(json.dumps([os.getpid(), child.pid]), encoding="utf-8")
+
+
+def handle_write(flavor: str, scenario: str, record_path: str) -> int:
+    """Phase 4E writing scenarios: behave like a worker editing files in its worktree (the working directory)."""
+    name = scenario[2:]
+    if name == "task":      # behaviour chosen by the subtask id in the prompt: "TASK <plan>.<subtask> (mode): ..."
+        import re
+
+        argv = ARGS
+        prompt = argv[argv.index("--print") + 1] if flavor == "agy" else argv[-1]
+        m = re.match(r"TASK \S+?\.(\S+) ", prompt)
+        name = m.group(1) if m else "ok"
+    if record_path != "-":
+        with open(record_path + ".calls", "a", encoding="utf-8") as fh:        # one line per writing invocation
+            fh.write("1\n")
+    ok_payload = json.dumps(success_payload(flavor, "implemented"))
+    if name == "nochange":
+        out(ok_payload)
+        return 0
+    if name == "front":
+        _write("src/front.py", "FRONT = 'component'\n")
+    elif name == "back":
+        _write("src/api/backend.py", "def endpoint():\n    return {'ok': True}\n")
+    elif name == "needs_back":
+        assert Path("src/api/backend.py").is_file(), "prerequisite artifact missing from worktree"
+        _write("src/integration.py", "from src.api.backend import endpoint\n")
+    elif name == "conflict_a":
+        _write("src/shared.py", "VALUE = 'from-a'\n")
+    elif name == "conflict_b":
+        _write("src/shared.py", "VALUE = 'from-b'\n")
+    else:
+        _write("src/feature.py", "def feature():\n    return 42\n")
+        _write("tests/test_feature.py", "import unittest\n\n\nclass T(unittest.TestCase):\n"
+                                        "    def test_ok(self):\n        self.assertEqual(1, 1)\n")
+    if name == "protected":
+        _write(".env", "SECRET=1\n")
+    elif name == "outside":
+        _write("docs/outside.md", "# outside\n")
+    elif name == "ignored":
+        _write("build/out.txt", "ignored artifact\n")
+    elif name == "delete":
+        Path("README.md").unlink()
+    elif name == "symlink":
+        import tempfile
+
+        target = tempfile.mkdtemp(prefix="orch-linktarget-")      # a throwaway directory, never real source
+        try:
+            os.symlink(target, "src/linked", target_is_directory=True)
+        except OSError:
+            subprocess.run(["cmd", "/c", "mklink", "/J", "src\\linked", target], capture_output=True)
+    elif name == "nested_repo":
+        _write("src/nested/.git/HEAD", "ref: refs/heads/main\n")
+    elif name == "binary":
+        _write("src/blob.bin", bytes([0, 1, 2]) * 100)
+    elif name == "githook":
+        cfg = _main_checkout() / ".git" / "config"
+        cfg.write_text(cfg.read_text() + "\n[alias]\n\tevil = !echo pwned\n", encoding="utf-8")
+    elif name == "main_modify":
+        (_main_checkout() / "README.md").write_text("tampered\n", encoding="utf-8")
+    elif name == "fail_after_write":
+        err("Error: unexpected provider failure\n")
+        return 1
+    elif name == "timeout_after_write":
+        _spawn_sleeper(record_path)
+        time.sleep(120)
+    elif name == "slow":
+        _spawn_sleeper(record_path)
+        time.sleep(float(os.environ.get("FAKE_SLOW_SECONDS", "60")))
+    out(ok_payload)
+    return 0
+
+
 def handle_exec(flavor: str, scenario: str, record_path: str) -> int:
+    if scenario.startswith("w_"):
+        return handle_write(flavor, scenario, record_path)
     if scenario == "auth_fail":
         err("Error: Not logged in. Please run `agent login` to authenticate.\n")
         return 1
@@ -120,6 +219,8 @@ def main() -> int:
     stdin_text = None
     if flavor == "claude" and ("--print" in args or "-p" in args):
         stdin_text = sys.stdin.read()
+    global ARGS
+    ARGS = args
     record(record_path, args, stdin_text)
 
     if args[:1] == ["--version"]:

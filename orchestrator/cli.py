@@ -347,6 +347,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_mcp import register as register_mcp
 
     register_mcp(sub)
+    from .cli_eng import register as register_eng
+
+    register_eng(sub)
     return parser
 
 

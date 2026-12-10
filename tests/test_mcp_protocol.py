@@ -87,7 +87,7 @@ class ProtocolTests(McpCase):
         tools = run(go())
         names = [t.name for t in tools]
         self.assertEqual(sorted(names), sorted(TOOL_NAMES))
-        self.assertEqual(len(names), 8)
+        self.assertEqual(len(names), 13)
         for name in names:
             for bad in FORBIDDEN_TOOLS:
                 self.assertNotEqual(name, bad)

@@ -54,12 +54,21 @@ def cmd_mcp_auth(config, args) -> int:
     except (WorkspaceError, AuthorizationDenied) as exc:
         _emit({"error": exc.code, "detail": exc.detail})
         return 2
+    except Exception as exc:                    # Phase 4E repository/worktree errors carry a code + detail
+        if hasattr(exc, "code") and hasattr(exc, "detail"):
+            _emit({"error": exc.code, "detail": exc.detail})
+            return 2
+        raise
     except ConfigError as exc:
         _emit({"error": "config_error", "detail": str(exc)})
         return 2
 
 
 def _run(config, args) -> int:
+    if args.action in ("grant-write", "write-status", "revoke-write", "canary-pass", "canary-clear"):
+        from .cli_eng import run_auth_write
+
+        return run_auth_write(config, args)
     store, action = _store(config), args.action
     if action == "status":
         _emit({"allowlisted_workspaces": store.workspaces(), "sessions": store.sessions(),
@@ -121,4 +130,30 @@ def register(sub: argparse._SubParsersAction) -> None:
     g.add_argument("--note")
     v = s.add_parser("revoke", help="revoke one session (--session ID) or all active sessions")
     v.add_argument("--session")
+    # ---- Phase 4E: write authorization (operator-only; analysis sessions never imply write permission)
+    gw = s.add_parser("grant-write", help="open a time-limited WRITE session for isolated-worktree implementation "
+                                          "(interactive confirmation)")
+    gw.add_argument("--workspace", required=True)
+    gw.add_argument("--base-commit", help="approved base commit (default: current HEAD)")
+    gw.add_argument("--provider", action="append", choices=LIVE_PROVIDERS, required=True)
+    gw.add_argument("--mode", action="append", choices=("implementation", "testing"), default=None)
+    gw.add_argument("--allow-path", action="append", required=True, help="repo-relative glob the session may touch")
+    gw.add_argument("--protect-path", action="append", help="extra protected glob (defaults are always protected)")
+    gw.add_argument("--profile", action="append", required=True, help="approved verification profile (repeatable)")
+    gw.add_argument("--task-id", action="append", help="scope to a plan id or <plan>.<subtask> (repeatable)")
+    gw.add_argument("--max-attempts", type=int, default=1)
+    gw.add_argument("--max-concurrency", type=int, default=1)
+    gw.add_argument("--max-calls-per-hour", type=int, default=2)
+    gw.add_argument("--minutes", type=float, default=30)
+    gw.add_argument("--canary", action="store_true", help="single-task canary session (one provider, one attempt)")
+    gw.add_argument("--note")
+    s.add_parser("write-status", help="show write sessions, canary evidence and capacity blocks")
+    rw = s.add_parser("revoke-write", help="revoke one write session (--session) or all")
+    rw.add_argument("--session")
+    cp = s.add_parser("canary-pass", help="record that a supervised writing canary passed for a provider")
+    cp.add_argument("--provider", choices=LIVE_PROVIDERS, required=True)
+    cp.add_argument("--evidence", required=True)
+    cp.add_argument("--cli-version")
+    cc = s.add_parser("canary-clear", help="forget canary evidence for a provider")
+    cc.add_argument("--provider", choices=LIVE_PROVIDERS, required=True)
     p.set_defaults(func=cmd_mcp_auth)

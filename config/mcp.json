@@ -1,5 +1,5 @@
 {
-  "_comment": "Phase 4D MCP server settings. Limits bound every MCP response. Authorization (workspace allowlist, execution sessions) is NOT configured here: it is operator state managed with `python -m orchestrator mcp-auth ...` and is not reachable from any MCP tool.",
+  "_comment": "Phase 4D MCP server settings. Limits bound every MCP response. Authorization (workspace allowlist, execution sessions) is NOT configured here: it is operator state managed with `python -m orchestrator mcp-auth ...` and is not reachable from any MCP tool. Phase 4E: `engineering.live_write_enabled` ships false; writing agents stay disabled until the operator canary (docs/MULTI_AGENT_EXECUTION.md).",
   "schema_version": 1,
   "server": {
     "live_execution_enabled": true,
@@ -20,5 +20,16 @@
     "default_session_minutes": 30,
     "max_session_minutes": 120,
     "max_session_attempts": 4
+  },
+  "engineering": {
+    "live_write_enabled": false,
+    "max_write_concurrency": 1,
+    "require_head_equals_base": true,
+    "max_plan_subtasks": 32,
+    "max_diff_files": 50,
+    "max_patch_chars": 6000,
+    "envelope_max_chars": 6000,
+    "worktree_root": null,
+    "verification_config": null
   }
 }

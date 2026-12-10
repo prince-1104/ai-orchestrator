@@ -132,6 +132,45 @@ class AntigravityAdapter(ProviderAdapter):
         args += ["--print", request.prompt]
         return args, None, ("--print",)
 
+    def write_capability(self) -> dict[str, Any]:
+        d = self.discover()
+        flags = set(d.get("flags", []))
+        modes = self.choices("--mode")
+        missing = sorted({"--print", "--output-format", "--mode", "--sandbox"} - flags)
+        ok = not missing and "accept-edits" in modes and "json" in self.choices("--output-format")
+        return {
+            "provider": self.name, "controlled_write_supported": ok, "status": "candidate" if ok else "analysis_only",
+            "verified": False, "missing_flags": missing,
+            "mechanism": "agy --mode accept-edits --sandbox, cwd = managed worktree; never --dangerously-skip-permissions "
+                         "or --mode auto",
+            "headless": "--print" in flags, "structured_output": "json" in self.choices("--output-format"),
+            "workspace_selection": "working directory (agy has no --workspace flag); --add-dir is never passed",
+            "effort_selection": "--effort" in flags,
+            "file_editing": "accept-edits auto-approves file edits (documented mode); no per-path restriction flag",
+            "shell_execution": "--sandbox restricts terminal; exact restrictions are not specified in --help",
+            "timeout_behavior": "--print-timeout (bounded) plus the harness Job Object timeout and tree kill",
+            "noninteractive_permissions": "tool permission requests other than edits are not auto-approved",
+            "reason": None if ok else f"missing flags {missing} or accept-edits/json not offered",
+            "requires_operator_canary": True,
+        }
+
+    def build_write_args(self, request: TaskRequest, model, effort):
+        for flag in ("--print", "--output-format", "--mode", "--sandbox"):
+            if not self.has_flag(flag):
+                raise OrchestratorError(f"installed agy lacks required flag {flag}", ErrorCategory.UNSUPPORTED)
+        if "accept-edits" not in self.choices("--mode"):
+            raise OrchestratorError("'accept-edits' mode not offered by CLI", ErrorCategory.UNSUPPORTED)
+        args = ["--output-format", "json", "--mode", "accept-edits", "--sandbox"]
+        if self.has_flag("--print-timeout"):
+            outer = request.timeout_seconds or self.pconf.timeout_seconds
+            args += ["--print-timeout", f"{max(1, int(outer) - 10)}s"]
+        if model:
+            args += ["--model", model]
+        if effort:
+            args += ["--effort", effort]
+        args += ["--print", request.prompt]
+        return args, ("--print",), {"--mode": ("accept-edits",)}
+
     def parse_success_payload(self, payload: Any, result: TaskResult) -> None:
         if not isinstance(payload, dict) or "status" not in payload:
             raise ValueError("unexpected JSON shape")

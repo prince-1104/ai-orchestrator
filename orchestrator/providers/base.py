@@ -39,6 +39,7 @@ class TaskRequest:
     timeout_seconds: float | None = None
     task_id: str | None = None
     kind: str = "task"  # "task" | "smoke-test"
+    trust_workspace: bool = False   # Phase 4E: set only for orchestrator-managed worktrees
 
 
 @dataclass
@@ -357,6 +358,33 @@ class ProviderAdapter(ABC):
     def execution_allowed(self) -> tuple[bool, str | None]:
         return True, None
 
+    # -- Phase 4E controlled writing ----------------------------------------------------------
+    # Default: a provider is analysis-only until its adapter documents and implements a controlled writing mode.
+    def write_capability(self) -> dict[str, Any]:
+        return {"provider": self.name, "controlled_write_supported": False, "status": "analysis_only",
+                "verified": False, "reason": "no documented controlled writing mode is implemented for this provider"}
+
+    def build_write_args(self, request: TaskRequest, model: str | None, effort: str | None
+                         ) -> tuple[list[str], tuple[str, ...], dict[str, tuple[str, ...]]]:
+        """Return (args, value_flags, allow_flag_values) for a writing run in ``request.workspace`` (a managed
+        worktree). Must never use force/yolo/bypass flags."""
+        raise OrchestratorError(f"{self.name} has no controlled writing mode", ErrorCategory.UNSUPPORTED)
+
+    def prepare_write(self, request: TaskRequest) -> dict[str, Any]:
+        """All pre-start policy checks for a writing run (billing, model, effort, capability, prompt safety).
+        Raises OrchestratorError (provider never started) or returns what the lifecycle runner needs."""
+        self._precheck(request, check_mode=False)
+        cap = self.write_capability()
+        if not cap.get("controlled_write_supported"):
+            raise OrchestratorError(f"{self.name} writing is not supported: {cap.get('reason') or cap.get('missing_flags')}",
+                                    ErrorCategory.UNSUPPORTED)
+        model = self.validate_model(request.model)
+        effort, note = self.resolve_effort(request.effort)
+        args, value_flags, allow = self.build_write_args(request, model, effort)
+        return {"args": args, "value_flags": value_flags, "allow_flag_values": allow, "model": model,
+                "effort": effort, "effort_note": note, "command": self.command(), "env": self.child_env(),
+                "max_output_bytes": self.config.execution["max_output_bytes"]}
+
     # -- shared policy checks ------------------------------------------------
 
     def billing_verdict(self) -> dict[str, Any]:
@@ -389,11 +417,11 @@ class ProviderAdapter(ABC):
             return None, f"effort {effort!r} not offered by CLI ({allowed}); ignored"
         return effort, None
 
-    def _precheck(self, request: TaskRequest) -> None:
+    def _precheck(self, request: TaskRequest, check_mode: bool = True) -> None:
         if not self.pconf.enabled:
             raise OrchestratorError(f"provider {self.name} is disabled in config", ErrorCategory.DISABLED)
         allowed_modes = self.config.execution["allowed_execution_modes"]
-        if request.mode not in allowed_modes:
+        if check_mode and request.mode not in allowed_modes:
             raise OrchestratorError(f"mode {request.mode!r} not allowed (allowed: {allowed_modes})",
                                     ErrorCategory.INVALID_MODE)
         ok, reason = self.execution_allowed()

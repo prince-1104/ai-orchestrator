@@ -1,0 +1,29 @@
+{
+  "plan_id": "canary-w1",
+  "workspace": "C:\\Users\\hp\\canary-repo",
+  "subtasks": [
+    {
+      "subtask_id": "add-greet",
+      "objective": "Create src/greeter.py with greet(name) returning 'Hello, <name>!' and tests/test_greeter.py with two unittest tests for it. Touch no other file.",
+      "task_type": "backend",
+      "complexity": "simple",
+      "risk_level": "low",
+      "execution_mode": "implementation",
+      "allowed_paths": [
+        "src/greeter.py",
+        "tests/test_greeter.py"
+      ],
+      "expected_artifacts": [
+        "src/greeter.py",
+        "tests/test_greeter.py"
+      ],
+      "acceptance_criteria": [
+        "greet('Ada') == 'Hello, Ada!'",
+        "python -m unittest discover passes"
+      ],
+      "verification_profile": "canary-unit",
+      "preferred_provider": "cursor",
+      "max_duration_s": 300
+    }
+  ]
+}

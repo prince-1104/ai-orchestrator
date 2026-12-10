@@ -46,7 +46,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     from .tools import build_server
 
-    server = build_server(service)
+    from ..engineering.service import EngineeringService
+
+    engineering = EngineeringService(service)
+    server = build_server(service, engineering)
+    import atexit
+
+    atexit.register(lambda: engineering.shutdown("server_shutdown", join_seconds=20))
     logging.getLogger("orchestrator.mcp").info("starting stdio server (live execution: %s)",
                                                "operator sessions only" if settings.live_execution_enabled else "off")
     server.run("stdio")

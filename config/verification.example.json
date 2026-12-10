@@ -1,0 +1,23 @@
+{
+  "_comment": "Copy to config/verification.local.json (git-ignored). Operator-approved argv lists only; MCP callers and workers can never add or edit commands. {python} expands to the interpreter running the orchestrator.",
+  "profiles": {
+    "unit": {
+      "description": "Unit tests of the application",
+      "commands": [
+        {
+          "id": "tests",
+          "kind": "test",
+          "argv": [
+            "{python}",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "tests"
+          ],
+          "timeout_seconds": 300
+        }
+      ]
+    }
+  }
+}

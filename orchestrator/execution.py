@@ -48,11 +48,16 @@ def new_task_id() -> str:
     return f"task-{time.strftime('%Y%m%dT%H%M%S')}-{uuid.uuid4().hex[:12]}"
 
 
-def validate_args(args: Sequence[str], via_shell: bool, value_flags: Iterable[str] = ()) -> None:
+def validate_args(args: Sequence[str], via_shell: bool, value_flags: Iterable[str] = (),
+                  allow_flag_values: Mapping[str, Iterable[str]] | None = None) -> None:
     """Raise UnsafeArgumentError for anything that could escalate or inject.
 
     ``value_flags`` lists flags whose *next* argument is free text (e.g. a prompt)
     and therefore must not be interpreted as a flag itself.
+
+    ``allow_flag_values`` (Phase 4E writing adapters only) exempts specific *values* of a value-restricted flag,
+    e.g. ``{"--mode": {"accept-edits"}}``. Everything else in FORBIDDEN_FLAGS / FORBIDDEN_FLAG_VALUES still applies;
+    the default (None) is the unchanged Phase 4A analysis behaviour.
     """
     value_flags = set(value_flags)
     skip_next = False
@@ -73,7 +78,7 @@ def validate_args(args: Sequence[str], via_shell: bool, value_flags: Iterable[st
                 raise UnsafeArgumentError(f"flag {name} is forbidden by harness policy")
             if name in FORBIDDEN_FLAG_VALUES:
                 value = inline_value or (args[index + 1] if index + 1 < len(args) else "")
-                if value in FORBIDDEN_FLAG_VALUES[name]:
+                if value in FORBIDDEN_FLAG_VALUES[name] and value not in set((allow_flag_values or {}).get(name, ())):
                     raise UnsafeArgumentError(f"{name} {value} is forbidden by harness policy")
             if name in value_flags and not inline_value:
                 skip_next = True

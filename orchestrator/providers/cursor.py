@@ -128,6 +128,43 @@ class CursorAdapter(ProviderAdapter):
         args.append(request.prompt)
         return args, None, ()
 
+    def write_capability(self) -> dict[str, Any]:
+        """Derived from the installed CLI's own help. ``verified`` is always False: whether `--print` honours the
+        workspace boundary and sandbox cannot be established without a live run, so a writing run additionally
+        needs an operator-recorded canary (see docs/MULTI_AGENT_EXECUTION.md)."""
+        d = self.discover()
+        flags = set(d.get("flags", []))
+        missing = sorted({"--print", "--output-format", "--workspace", "--sandbox"} - flags)
+        sandbox = self.choices("--sandbox")
+        ok = not missing and "enabled" in sandbox and "json" in self.choices("--output-format")
+        return {
+            "provider": self.name, "controlled_write_supported": ok, "status": "candidate" if ok else "analysis_only",
+            "verified": False, "missing_flags": missing,
+            "mechanism": "agent --print in default agent mode, --sandbox enabled, --workspace <managed worktree>; "
+                         "never --force/--yolo/--auto-review",
+            "headless": "--print" in flags, "structured_output": "json" in self.choices("--output-format"),
+            "workspace_selection": "--workspace" in flags, "effort_selection": "encoded in the model id",
+            "file_editing": "help states --print has access to all tools including write and shell; no per-path "
+                            "permission flag is documented in --help",
+            "shell_execution": "not enabled without --force per help; headless approval behaviour unverified",
+            "timeout_behavior": "no CLI timeout flag; the harness enforces a Job Object timeout and tree kill",
+            "noninteractive_permissions": "no permission-prompt flag; unapproved tools cannot be approved headlessly",
+            "reason": None if ok else f"missing flags {missing} or sandbox/json choices not offered",
+            "requires_operator_canary": True,
+        }
+
+    def build_write_args(self, request: TaskRequest, model, effort):
+        for flag in ("--print", "--output-format", "--workspace", "--sandbox"):
+            if not self.has_flag(flag):
+                raise OrchestratorError(f"installed agent lacks required flag {flag}", ErrorCategory.UNSUPPORTED)
+        args = ["--print", "--output-format", "json", "--sandbox", "enabled", "--workspace", request.workspace]
+        if request.trust_workspace and self.has_flag("--trust"):
+            args.append("--trust")          # only ever set for orchestrator-created worktrees
+        if model:
+            args += ["--model", model]
+        args.append(request.prompt)
+        return args, (), {}
+
     def parse_success_payload(self, payload: Any, result: TaskResult) -> None:
         if not isinstance(payload, dict) or not ({"result", "is_error", "type"} & set(payload)):
             raise ValueError("unexpected JSON shape")
