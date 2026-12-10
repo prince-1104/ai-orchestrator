@@ -16,13 +16,14 @@ from typing import Any, Callable
 
 from ..billing import build_child_env
 from ..config import Config, ProviderConfig
-from ..errors import ErrorCategory, OrchestratorError
+from ..errors import ErrorCategory, MissingOutputError, OrchestratorError
 from ..execution import ExecutionLock, ProcessResult, new_task_id, run_process, validate_prompt
 from ..logstore import UsageLog
 from ..redaction import redact, redact_obj
 from ..resolve import ResolvedCommand, override_command, resolve_executable
 
 Runner = Callable[..., ProcessResult]
+DIAGNOSTIC_CHARS = 600
 
 # ---------------------------------------------------------------------------
 # Data types
@@ -64,11 +65,13 @@ class TaskResult:
     argv: list[str] | None = None
     retry_after_s: float | None = None
     retry_at: str | None = None
+    diagnostic: str | None = None   # bounded stderr notice for a missing answer; returned to the caller, never logged
 
     def to_dict(self, include_response: bool = False) -> dict[str, Any]:
         d = asdict(self)
         if not include_response:
             d.pop("response_text", None)
+        d.pop("diagnostic", None)
         for key in ("actual_model", "input_tokens", "output_tokens"):
             if d.get(key) is None:
                 d[key] = "unknown"
@@ -535,11 +538,24 @@ class ProviderAdapter(ABC):
         try:
             payload = parse_json_output(proc.stdout)
             self.parse_success_payload(payload, result)
+        except MissingOutputError:
+            return self._missing_output(proc, result)
         except ValueError as exc:
             result.status, result.error_category = "error", ErrorCategory.MALFORMED_OUTPUT.value
             result.error_message = redact(f"could not parse provider output: {exc}")
             result.response_text = None
             return result
+        # An analysis run exists to produce an answer. A writing run's product is its worktree diff instead.
+        if result.mode == "analysis" and result.status == "success" and not (result.response_text or "").strip():
+            return self._missing_output(proc, result)
+        return result
+
+    @staticmethod
+    def _missing_output(proc: ProcessResult, result: TaskResult) -> TaskResult:
+        result.status, result.error_category = "error", ErrorCategory.MISSING_OUTPUT.value
+        result.error_message = "provider reported success but returned no answer text"
+        result.response_text = None
+        result.diagnostic = redact((proc.stderr or "").strip())[-DIAGNOSTIC_CHARS:] or None
         return result
 
     def _try_parse_error_payload(self, proc: ProcessResult, result: TaskResult) -> None:

@@ -479,7 +479,8 @@ class OrchestratorService:
     def _compact_outcome(self, out, spec, request_id, session, reserved, started, route_changed) -> dict[str, Any]:
         attempts = [{"n": a["attempt_number"], "provider": a["provider"], "model": a["requested_model"],
                      "status": a["status"], "failure_kind": a.get("failure_kind"), "duration_s": a.get("duration_s"),
-                     "input_tokens": a.get("input_tokens"), "output_tokens": a.get("output_tokens")}
+                     "input_tokens": a.get("input_tokens"), "output_tokens": a.get("output_tokens"),
+                     "output_truncated": a.get("output_truncated")}
                     for a in out.get("attempts", [])][: self.settings.limit("max_task_status_attempts")]
         status = out["final_status"]
         return {
@@ -496,6 +497,8 @@ class OrchestratorService:
             "worker_output": rf.worker_output(out.get("response"), self.settings.limit("max_result_chars")),
             "authorization": {"session_expires_at": session["expires_at"], "attempts_reserved": reserved,
                               "providers": session["providers"]},
+            # only present when the answer is missing: the provider's own stderr notice, framed as untrusted
+            **({"provider_notice": rf.worker_output(out["diagnostic"], 600)} if out.get("diagnostic") else {}),
         }
 
     def _replay(self, row: dict[str, Any], sh: str, spec: TaskSpec) -> dict[str, Any]:

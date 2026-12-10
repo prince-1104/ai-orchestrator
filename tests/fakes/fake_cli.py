@@ -212,6 +212,31 @@ def handle_exec(flavor: str, scenario: str, record_path: str) -> int:
     if scenario == "long_text":
         out(json.dumps(success_payload(flavor, "L" * 20000)))
         return 0
+    # Phase 4F.5.3: answer-delivery shapes (sanitized; agy envelope fields as documented for --output-format json)
+    key = "response" if flavor == "agy" else "result"
+    if scenario in ("empty_answer", "blank_answer", "no_answer_field", "null_answer", "wrong_type_answer"):
+        payload = success_payload(flavor, "")
+        if scenario == "blank_answer":
+            payload[key] = " \n\t "
+        elif scenario == "no_answer_field":
+            del payload[key]
+        elif scenario == "null_answer":
+            payload[key] = None
+        elif scenario == "wrong_type_answer":
+            payload[key] = {"text": "nested"}
+        if scenario == "empty_answer":
+            err(f"tool read_file was denied in headless mode (key {FAKE_KEY})\n")
+        out(json.dumps(payload))
+        return 0
+    if scenario == "canceled":
+        out(json.dumps({"conversation_id": "c1", "status": "CANCELED", "response": ""}))
+        return 0
+    if scenario in ("events_then_envelope", "envelope_then_event"):
+        event = json.dumps({"type": "step_update", "step": 1})
+        envelope = json.dumps(success_payload(flavor, "FINAL-ANSWER"))
+        lines = [event, event, envelope] if scenario == "events_then_envelope" else [envelope, event]
+        out("\n".join(lines) + "\n")
+        return 0
     if scenario == "slow":
         time.sleep(float(os.environ.get("FAKE_SLOW_SECONDS", "1.5")))
     if scenario == "write_file":

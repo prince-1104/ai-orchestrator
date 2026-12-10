@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from ..errors import ErrorCategory, OrchestratorError
+from ..errors import ErrorCategory, MissingOutputError, OrchestratorError
 from .base import ProviderAdapter, TaskRequest, TaskResult, classify_failure, parse_choices
 
 _MODEL_LINE_RE = re.compile(r"^([a-z0-9][a-z0-9._\-]*)\t+(.+?)\s*$", re.I)
@@ -184,7 +184,9 @@ class AntigravityAdapter(ProviderAdapter):
             result.error_category = classify_failure(detail).value
             result.error_message = f"provider status {payload.get('status')!r}"
             return
-        if not isinstance(payload.get("response"), str):
+        if payload.get("response") is None:
+            raise MissingOutputError("no response field")
+        if not isinstance(payload["response"], str):
             raise ValueError("missing response text")
         result.response_text = payload["response"]
         result.status = "success"

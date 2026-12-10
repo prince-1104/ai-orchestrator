@@ -373,7 +373,7 @@ class Coordinator:
             if not ok:
                 review = kind in (FailureKind.AMBIGUOUS_EXECUTION, FailureKind.WORKSPACE_MODIFIED)
                 final = {"status": REQUIRES_REVIEW if review else FAILED, "stop_reason": why,
-                         "failure_kind": kind.value}
+                         "failure_kind": kind.value, "diagnostic": res.get("diagnostic")}
                 break
             # Re-plan from fresh state: exhausted groups, opened circuits and budgets are re-evaluated.
             if kind in (FailureKind.TRANSIENT_NETWORK_FAILURE, FailureKind.RATE_LIMITED):
@@ -444,6 +444,7 @@ class Coordinator:
             "failure_kind": kind.value if kind else None, "fallback_reason": fallback_reason,
             "started_at": started_at, "provider_started": not never_started,
             "workspace_changed_files": len(changed), "workspace_verifiable": verifiable,
+            "output_truncated": result.output_truncated,
         }
         # 11. health + quota-group state
         effect = None
@@ -471,7 +472,8 @@ class Coordinator:
         self._persist_attempt(record, final=False)
         self.rt.tasks.add_attempt(spec.task_id, {**record, "model": cand.model})
         return {"status": "success" if kind is None else "failed", "record": record, "kind": kind,
-                "changed": changed, "verifiable": verifiable, "response": result.response_text}
+                "changed": changed, "verifiable": verifiable, "response": result.response_text,
+                "diagnostic": result.diagnostic}
 
     # ------------------------------------------------------------------ fallback policy
     def _may_fall_back(self, spec: TaskSpec, kind: FailureKind, res: dict[str, Any], attempts: int, plan: Plan,
@@ -488,6 +490,9 @@ class Coordinator:
             return False, "permission denied: stopped without attempting to circumvent permissions"
         if kind == FailureKind.UNSAFE_REQUEST:
             return False, "unsafe request refused by the execution layer"
+        if kind == FailureKind.MISSING_OUTPUT:
+            return False, ("provider reported success but returned no answer: the task is incomplete and is not "
+                           "replayed automatically")
         if not self.fallback_enabled:
             return False, "fallback is disabled"
         if spec.execution_mode != "analysis":
@@ -550,18 +555,20 @@ class Coordinator:
         else:
             tasks.finish(spec.task_id, "FAILED", "failed", pending=["re-route after the failure cause is resolved"])
         out = self._outcome(spec.task_id, status, plan, attempts, final.get("response"),
-                            stop_reason=final.get("stop_reason"), failure_kind=final.get("failure_kind"))
+                            stop_reason=final.get("stop_reason"), failure_kind=final.get("failure_kind"),
+                            diagnostic=final.get("diagnostic"))
         out["aggregate_duration_s"] = round(elapsed, 3)
         return out
 
     def _outcome(self, task_id, status, plan: Plan, attempts, response, stop_reason=None,
-                 failure_kind=None) -> dict[str, Any]:
+                 failure_kind=None, diagnostic=None) -> dict[str, Any]:
         return redact_obj({
             "logical_task_id": task_id, "final_status": status, "attempt_count": len(attempts),
             "fallback_used": len(attempts) > 1, "attempts": attempts, "failure_kind": failure_kind,
             "stop_reason": stop_reason, "blockers": plan.blockers, "rejected_candidates": plan.rejected,
             "approval_reasons": plan.approval_reasons or [],
             "response": response,   # returned to the caller only; never written to logs or task state
+            "diagnostic": diagnostic,   # same rule
         })
 
     def _why(self, plan: Plan) -> str:

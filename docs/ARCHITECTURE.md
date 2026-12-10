@@ -55,7 +55,7 @@ through their **native, subscription-authenticated** sessions.
 7. Arguments are built only from flags confirmed present in the installed CLI's `--help`.
 8. Acquire the single-worker lock → `run_process()` with sanitised env, bounded output, timeout.
 9. `normalize_response()`: launch error → timeout → non-zero exit (classified) → truncated →
-   JSON parse (malformed) → provider status/is_error → success. Tokens recorded only if reported.
+   JSON parse (malformed) → provider status/is_error → answer present (analysis; else missing_output) → success. Tokens recorded only if reported.
 10. JSONL log entry (metadata only), always written, including refusals.
 
 ## Analysis-only modes (verified flags, see capability matrix)
@@ -69,7 +69,7 @@ through their **native, subscription-authenticated** sessions.
 ## Error categories
 
 `auth_failure, quota_exhausted, billing_ambiguity, invalid_model, invalid_mode, unsafe_argument,
-timeout, malformed_output, not_installed, unsupported, disabled, concurrency_limit, config_error,
+timeout, malformed_output, missing_output, not_installed, unsupported, disabled, concurrency_limit, config_error,
 provider_error`.
 
 ---
