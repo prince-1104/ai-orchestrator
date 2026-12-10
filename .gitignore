@@ -6,3 +6,6 @@ config/orchestrator.local.json
 config/mcp.local.json
 .venv-mcp/
 config/verification.local.json
+
+# implementation reports stay local
+PHASE*.md

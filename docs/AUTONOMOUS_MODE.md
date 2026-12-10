@@ -48,7 +48,7 @@ Before the canaries pass, analysis only:
 .\scripts\start-autonomous.ps1 -Repo C:\path\to\repo -Minutes 60 -Providers cursor,antigravity -AnalysisOnly -AnalysisBudget 4
 ```
 
-After they pass (`PHASE4E1_ACTIVATION_READINESS_REPORT.md`, sections B and C; then set
+After they pass ([MULTI_AGENT_EXECUTION.md](MULTI_AGENT_EXECUTION.md), "Operator canary"; then set
 `engineering.live_write_enabled: true` in `config\mcp.json` yourself):
 
 ```powershell
