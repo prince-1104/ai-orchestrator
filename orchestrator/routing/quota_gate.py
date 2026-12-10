@@ -83,6 +83,10 @@ class QuotaGate:
                     f"{model.model_id} bills against whichever pool its routing mode selects "
                     f"(groups {list(model.quota_group_ids)}); the installed CLI cannot request a verified "
                     "first-party billing mode, so ambiguous Auto routing stays blocked", model)
+        if model.plan_routing and not mgr.overage_confirmed(model.provider):
+            return self._blocked("routing_mode_requires_overage_confirmation",
+                                 f"{model.model_id} needs operator-confirmed overage protection for {model.provider}",
+                                 model)
         if not model.quota_group_ids:
             states: list[GroupState] = []
         else:
@@ -129,7 +133,11 @@ class QuotaGate:
             approval = f"only {round(eff * 100, 1)}% of {eff_group} remains; an important task needs explicit approval"
         if unverified or not states:
             stale = [s for s in unverified if s.availability_status == "stale"]
-            if stale:
+            # A group with no read-only usage command can only age. Treat an aged positive reading as
+            # unknown (never as fresh): bounded and overage-protected, unless it was already low.
+            last = [w.remaining_percentage / 100 for s in stale for w in s.windows if w.remaining_percentage is not None]
+            if stale and (mgr.live_groups(model.provider) or not last or not mgr.overage_confirmed(model.provider)
+                          or min(last) <= mgr.config.thresholds["shift_above"]):
                 return QuotaAssessment(
                     status=STALE, code="quota_evidence_stale", penalty=3, requires_approval=True,
                     approval_reason=f"quota evidence for {[s.group for s in stale]} is stale; use a verified "

@@ -9,6 +9,7 @@ class ErrorCategory(str, Enum):
     NONE = "none"
     AUTH = "auth_failure"
     QUOTA = "quota_exhausted"
+    RATE_LIMITED = "rate_limited"
     BILLING_AMBIGUITY = "billing_ambiguity"
     INVALID_MODEL = "invalid_model"
     INVALID_MODE = "invalid_mode"

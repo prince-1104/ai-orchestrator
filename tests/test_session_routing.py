@@ -92,8 +92,8 @@ class SessionScopeTests(SessionRoutingCase):
         self.setup_canary(None)
         routed = self.svc.route_task(self.canary())
         self.assertIsNone(routed["session_scope"])
-        self.assertEqual(routed["selected"]["provider"], "cursor")      # cached evidence: antigravity is stale
-        self.assertIn("antigravity", [c["provider"] for c in routed["fallback_candidates"]])
+        self.assertEqual(routed["selected"]["provider"], "antigravity")   # refreshed before routing (4F.5.2)
+        self.assertIn("cursor", [c["provider"] for c in routed["fallback_candidates"]])
         self.assertNotIn("provider_not_authorized", self.codes(routed).values())
 
 
@@ -121,7 +121,7 @@ class PreferenceAndBudgetTests(SessionRoutingCase):
 
     def test_one_attempt_session_still_uses_an_authorized_candidate_ranked_as_fallback(self):
         self.setup_canary(None)
-        task = self.canary(preferred_provider=None, preferred_model=None)
+        task = self.canary(preferred_provider="cursor", preferred_model=None)
         before = self.svc.route_task(task)                       # recommendation: antigravity is only a fallback
         self.assertEqual(before["selected"]["provider"], "cursor")
         self.grant(providers=("antigravity",), max_attempts=1)

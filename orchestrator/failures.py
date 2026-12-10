@@ -9,6 +9,7 @@ from .errors import ErrorCategory
 
 class FailureKind(str, Enum):
     QUOTA_EXHAUSTED = "QUOTA_EXHAUSTED"
+    RATE_LIMITED = "RATE_LIMITED"          # temporary throttle: timed cooldown, never a quota latch
     AUTHENTICATION_FAILURE = "AUTHENTICATION_FAILURE"
     BILLING_AMBIGUITY = "BILLING_AMBIGUITY"
     TRANSIENT_NETWORK_FAILURE = "TRANSIENT_NETWORK_FAILURE"
@@ -26,12 +27,13 @@ class FailureKind(str, Enum):
 # can never be added: config validation rejects them.
 FALLBACK_ELIGIBLE_MAX = frozenset({
     FailureKind.QUOTA_EXHAUSTED, FailureKind.TRANSIENT_NETWORK_FAILURE, FailureKind.INVALID_MODEL,
-    FailureKind.AUTHENTICATION_FAILURE,
+    FailureKind.AUTHENTICATION_FAILURE, FailureKind.RATE_LIMITED,
 })
-DEFAULT_RECOVERABLE = (FailureKind.QUOTA_EXHAUSTED, FailureKind.TRANSIENT_NETWORK_FAILURE, FailureKind.INVALID_MODEL)
+DEFAULT_RECOVERABLE = (FailureKind.QUOTA_EXHAUSTED, FailureKind.RATE_LIMITED,FailureKind.TRANSIENT_NETWORK_FAILURE, FailureKind.INVALID_MODEL)
 
 _MAP = {
     ErrorCategory.QUOTA.value: FailureKind.QUOTA_EXHAUSTED,
+    ErrorCategory.RATE_LIMITED.value: FailureKind.RATE_LIMITED,
     ErrorCategory.AUTH.value: FailureKind.AUTHENTICATION_FAILURE,
     ErrorCategory.BILLING_AMBIGUITY.value: FailureKind.BILLING_AMBIGUITY,
     ErrorCategory.INVALID_MODEL.value: FailureKind.INVALID_MODEL,

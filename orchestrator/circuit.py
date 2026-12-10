@@ -46,6 +46,7 @@ class CircuitSettings:
     observation_window_s: float = 900.0
     half_open_probes: int = 1
     probe_stale_s: float = 900.0
+    max_rate_limit_cooldown_s: float = 3600.0      # a provider's retry hint is honoured only up to this
 
 
 class ProbeUnavailable(Exception):
@@ -192,12 +193,31 @@ class CircuitStore:
                     self._put(c, st, sid, failures_json="[]")   # *consecutive* failures only
 
     def record_failure(self, kind: FailureKind, provider: str, model_id: str | None, groups: Iterable[str] = (),
-                       detail: str = "", identified_groups: Iterable[str] | None = None) -> dict[str, Any]:
+                       detail: str = "", identified_groups: Iterable[str] | None = None,
+                       retry_after_s: float | None = None, retry_at: str | None = None) -> dict[str, Any]:
         groups = list(groups)
         now = self.clock.now()
         effect: dict[str, Any] = {"kind": kind.value, "opened": []}
         with self.db.tx() as c:
-            if kind == FailureKind.TRANSIENT_NETWORK_FAILURE:
+            if kind == FailureKind.RATE_LIMITED:
+                row = self._row(c, PROVIDER, provider)
+                d = self._advance(c, row) if row else None
+                if d and d["state"] == OPEN and d["blocker"] != BLK_TRANSIENT:
+                    return effect                       # never turn a standing restriction into a timed one
+                wait = retry_after_s
+                if retry_at:
+                    try:
+                        wait = (parse_ts(retry_at) - now).total_seconds()
+                    except ValueError:
+                        wait = None
+                if wait is None or wait <= 0:
+                    wait = self.s.transient_cooldown_s
+                until = iso(now + timedelta(seconds=min(wait, self.s.max_rate_limit_cooldown_s)))
+                self._put(c, PROVIDER, provider, state=OPEN, opened_at=iso(now), open_until=until,
+                          blocker=BLK_TRANSIENT, probe_owner=None, probe_started_at=None,
+                          reason="temporary rate limit")
+                effect["opened"].append(f"provider:{provider} until {until}")
+            elif kind == FailureKind.TRANSIENT_NETWORK_FAILURE:
                 row = self._row(c, PROVIDER, provider)
                 d = self._advance(c, row) if row else None
                 recent = self._recent(d["failures_json"]) if d else []
@@ -235,6 +255,10 @@ class CircuitStore:
                     effect["opened"].append(f"provider:{provider}")
             elif kind in (FailureKind.AUTHENTICATION_FAILURE, FailureKind.BILLING_AMBIGUITY):
                 blk = BLK_AUTH if kind == FailureKind.AUTHENTICATION_FAILURE else BLK_BILLING
+                row = self._row(c, PROVIDER, provider)
+                if blk == BLK_AUTH and row is not None and row["state"] == OPEN \
+                        and row["blocker"] in (BLK_BILLING, BLK_QUOTA_AMBIGUOUS):
+                    return effect       # keep the restriction that a login recovery must not lift
                 self._put(c, PROVIDER, provider, state=OPEN, opened_at=iso(now), open_until=None, blocker=blk,
                           probe_owner=None, probe_started_at=None,
                           reason=("authentication failed; re-verify the login" if blk == BLK_AUTH
@@ -246,6 +270,20 @@ class CircuitStore:
                 effect["opened"].append(f"model:{model_scope_id(provider, model_id)}")
             # PERMISSION_DENIED, AMBIGUOUS_EXECUTION, WORKSPACE_MODIFIED: stop the task; no breaker state.
         return effect
+
+    # ---------------------------------------------------------------- automatic recovery
+    def recover_auth(self, provider: str) -> bool:
+        """Close an authentication breaker, and nothing else, once a later status check has verified
+        the subscription login. The wait stops a status command that still says "logged in" from
+        reopening the provider straight after an execution was refused."""
+        with self.db.tx() as c:
+            row = self._row(c, PROVIDER, provider)
+            if row is None or row["state"] != OPEN or row["blocker"] != BLK_AUTH or not row["opened_at"] \
+                    or (self.clock.now() - parse_ts(row["opened_at"])).total_seconds() < self.s.transient_cooldown_s:
+                return False
+            self._put(c, PROVIDER, provider, state=CLOSED, failures_json="[]", blocker=None, reason=None,
+                      opened_at=None, open_until=None, probe_owner=None, probe_started_at=None)
+            return True
 
     # ---------------------------------------------------------------- manual reset
     def reset(self, scope_type: str, scope_id: str, *, reverified: bool = False,

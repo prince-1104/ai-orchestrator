@@ -83,6 +83,10 @@ def build_router(config: Config, project_override: str | None = None, discover: 
         if live_quota:
             for provider in sorted(registry.providers):
                 runtime.quota.refresh_live(provider)
+        from ..intelligence import bind_routing_modes, withdraw_removed
+
+        registry = withdraw_removed(registry, runtime.quota)    # cached listing; can only withdraw models
+        registry = bind_routing_modes(registry, runtime.quota)  # needs fresh, verified plan evidence
         gate, state_gate = QuotaGate(runtime.quota), CircuitGate(runtime.circuits, registry)
     return Router(registry, policies, HarnessView.from_config(config), quota_source=quota_source,
                   state_gate=state_gate, quota_gate=gate)

@@ -24,6 +24,7 @@ from typing import Any, Callable
 from ..clock import Clock, SystemClock, parse_ts
 from ..config import Config, PROVIDER_NAMES
 from ..coordinator import Coordinator
+from ..intelligence import EXTERNAL_PROVIDERS, Refresher, availability, catalog
 from ..routing.context import build_router
 from ..routing.engine import DELEGATE
 from ..routing.schema import TASK_ID_RE, TaskSpec, TaskValidationError
@@ -71,6 +72,11 @@ class OrchestratorService:
 
     def _router(self, rt: Runtime):
         return build_router(self.config, self.project_override, runtime=rt)
+
+    def _fresh_router(self, rt: Runtime):
+        """Refresh stale login, catalog and quota evidence (read-only, cached, single-flight), then route."""
+        Refresher(self.config, rt, self._adapter).ensure(EXTERNAL_PROVIDERS)
+        return self._router(rt)
 
     def _coordinator(self, rt: Runtime, router) -> Coordinator:
         return Coordinator(self.config, rt, router, adapter_factory=self.adapter_factory)
@@ -199,7 +205,8 @@ class OrchestratorService:
             return _err("invalid_provider", f"provider must be one of {list(PROVIDER_NAMES)}")
         page = min(limit or self.settings.limit("max_models_page_size"), self.settings.limit("max_models_page_size"))
         offset = max(0, min(int(offset), self.settings.limit("max_models_offset")))
-        router = self._router(self._rt())
+        rt = self._rt()
+        router = self._router(rt)
         if include_discovered:
             if provider is None:
                 return _err("provider_required", "include_discovered needs a provider (bounded, paginated listing)")
@@ -226,9 +233,16 @@ class OrchestratorService:
                          **({} if ok else {"ineligible_reason": why}),
                          "capabilities": list(m.capability_tags), "cost_tier": m.relative_cost_tier,
                          "efforts": list(m.supported_efforts), "billing_class": m.billing_class,
-                         "quota_groups": list(m.quota_group_ids), "quota_policy": m.quota_consumption_policy})
+                         "quota_groups": list(m.quota_group_ids), "quota_policy": m.quota_consumption_policy,
+                         "execution_modes": list(router.registry.providers[m.provider].execution_modes),
+                         **availability(m, rt)})
         chunk = rows[offset: offset + page]
+        registered = {(m.provider, m.model_id) for m in router.registry.models}
+        restricted = {p: sum(1 for i, e in (catalog(rt.quota, p) or {}).get("models", {}).items()
+                             if e.get("listed") and (p, i) not in registered)
+                      for p in EXTERNAL_PROVIDERS if not provider or p == provider}
         return self._out({"ok": True, "source": "operator model registry (not a live listing)",
+                          "discovered_but_restricted": restricted,
                           "total": len(rows), "offset": offset, "limit": page,
                           "next_offset": offset + page if offset + page < len(rows) else None, "models": chunk})
 
@@ -293,15 +307,13 @@ class OrchestratorService:
     # ------------------------------------------------------------------ route_task
     def route_task(self, task: Any) -> dict[str, Any]:
         rt = self._rt()
-        router = self._router(rt)
-        spec, err = self._prepare(task, router)
+        spec, err = self._prepare(task, self._router(rt))
         if err:
             return err
+        router = self._fresh_router(rt)          # rank on the evidence execution will see; never inference
         session, _ = self._session(spec)
         allowed = set(session["providers"]) if session else None
-        if allowed:       # rank on the evidence execution will see: read-only usage query, never inference
-            self._coordinator(rt, router).refresh_quota(sorted(allowed))
-        d = router.route(spec, allowed_providers=allowed)      # deterministic; never invokes inference
+        d =router.route(spec, allowed_providers=allowed)      # deterministic; never invokes inference
         dd = d.to_dict()
         cap = self.settings.limit("max_list_items")
         ordered = dd.get("ordered_candidates") or []
@@ -343,6 +355,7 @@ class OrchestratorService:
         spec, err = self._prepare(task, router)
         if err:
             return err
+        router = self._fresh_router(rt)
         sh = spec_hash(spec)
         if dry_run:
             return self._dry_run(rt, router, spec, sh, execution_request_id, routing_decision_id, refresh_quota)

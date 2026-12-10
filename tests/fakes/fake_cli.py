@@ -172,6 +172,9 @@ def handle_exec(flavor: str, scenario: str, record_path: str) -> int:
     if scenario == "quota":
         err("Error: You have exceeded your usage limit for this period (HTTP 429).\n")
         return 1
+    if scenario == "rate_limit":
+        err("Error: HTTP 429 Too Many Requests, rate limited. Try again in 120 seconds.\n")
+        return 1
     if scenario == "transient":
         err("Error: connect ECONNRESET 203.0.113.5:443 (network error, please retry)\n")
         return 1
@@ -256,6 +259,7 @@ def main() -> int:
             return 0
         if args[:1] == ["models"]:
             more = ("cursor-grok-4.6-medium - Grok 4.6 Medium\ngpt-5.3-codex - Codex 5.3\n"
+                    "claude-sonnet-5-5-medium - Claude Sonnet 5.5 Medium\n"
                     if extra_models else "")
             out("Available models\n\nauto - Auto (default)\ncomposer-2.5 - Composer 2.5\n" + more +
                 "grok-4.7-low-fast - Grok 4.7 Low Fast​​\n\nTip: use --model <id>\n")

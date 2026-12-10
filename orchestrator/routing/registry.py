@@ -39,7 +39,7 @@ MODEL_KEYS = {"provider", "model_id", "display_name", "capability_tags", "relati
               "enabled", "subscription_eligibility", "eligibility_evidence", "availability", "assessment", "notes",
               # Phase 4C
               "quota_group_ids", "quota_consumption_policy", "billing_class", "evidence_timestamp",
-              "supported_routing_modes", "verified_first_party_modes", "actual_model_visibility"}
+              "supported_routing_modes", "verified_first_party_modes", "actual_model_visibility", "plan_routing"}
 
 
 @dataclass(frozen=True)
@@ -88,6 +88,8 @@ class ModelRecord:
     supported_routing_modes: tuple[str, ...] = ("explicit",)
     verified_first_party_modes: tuple[str, ...] = ()
     actual_model_visibility: str = "unknown"
+    # Account plans whose only routing mode makes this model bill one known quota pool.
+    plan_routing: dict[str, Any] | None = None
 
     @property
     def key(self) -> str:
@@ -261,6 +263,19 @@ def parse_registry(raw: Any, capability_vocabulary: tuple[str, ...], cost_tiers:
         _req(ets is None or (isinstance(ets, str) and ets.strip()), f"{where}.evidence_timestamp must be a string")
         if policy == "shared_group":
             _req(bool(gids), f"{where}: quota_consumption_policy 'shared_group' requires quota_group_ids")
+        routing = m.get("plan_routing")
+        if routing is not None:
+            _req(policy == "depends_on_routing_mode", f"{where}.plan_routing needs 'depends_on_routing_mode'")
+            _req(isinstance(routing, dict) and set(routing) == {"plans", "quota_group_ids", "billing_class", "evidence"},
+                 f"{where}.plan_routing must define plans, quota_group_ids, billing_class and evidence")
+            _req(isinstance(routing["plans"], list) and routing["plans"]
+                 and all(isinstance(x, str) and x and x == x.lower() for x in routing["plans"]),
+                 f"{where}.plan_routing.plans must be lower-case plan names")
+            _req(bool(routing["quota_group_ids"]) and set(routing["quota_group_ids"]) <= set(gids),
+                 f"{where}.plan_routing.quota_group_ids must be a subset of quota_group_ids")
+            _req(routing["billing_class"] == "first_party", f"{where}.plan_routing.billing_class must be first_party")
+            _req(isinstance(routing["evidence"], str) and bool(routing["evidence"].strip()),
+                 f"{where}.plan_routing requires evidence")
         models.append(ModelRecord(
             provider=prov, model_id=mid, display_name=str(m.get("display_name") or mid),
             capability_tags=tuple(sorted(set(tags))), relative_cost_tier=tier,
@@ -271,7 +286,7 @@ def parse_registry(raw: Any, capability_vocabulary: tuple[str, ...], cost_tiers:
             discovered_label=av.get("label"), notes=str(m.get("notes", "")),
             quota_group_ids=tuple(gids), quota_consumption_policy=policy, billing_class=bclass,
             evidence_timestamp=ets, supported_routing_modes=tuple(rmodes), verified_first_party_modes=tuple(vmodes),
-            actual_model_visibility=vis,
+            actual_model_visibility=vis, plan_routing=copy.deepcopy(routing),
         ))
     enforced = raw.get("quota_groups_enforced", False)
     _req(isinstance(enforced, bool), "registry.quota_groups_enforced must be boolean")

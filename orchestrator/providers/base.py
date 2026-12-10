@@ -62,6 +62,8 @@ class TaskResult:
     effort_applied: str | None = None
     notes: list[str] = field(default_factory=list)
     argv: list[str] | None = None
+    retry_after_s: float | None = None
+    retry_at: str | None = None
 
     def to_dict(self, include_response: bool = False) -> dict[str, Any]:
         d = asdict(self)
@@ -188,7 +190,33 @@ _CLASSIFIERS: list[tuple[ErrorCategory, re.Pattern[str]]] = [
 ]
 
 
+# A throttle is temporary; only wording about an allowance running out latches a quota group.
+_RATE_RE = re.compile(r"rate[ -]?limit|too many requests|\b429\b", re.I)
+_ALLOWANCE_RE = re.compile(r"quota|usage limit|(?<!resource[_ ])exhausted|out of (credits|requests)|credit balance|"
+                           r"(weekly|monthly|daily|five[- ]hour|5h) limit", re.I)
+_RETRY_AFTER_RE = re.compile(r"(?:retry[- _]?after|retry in|try again in)[\"']?\s*[:=]?\s*(\d{1,6}(?:\.\d+)?)\s*"
+                             r"(ms\b|s\b|sec|second|m\b|min|h\b|hour)?", re.I)
+_RETRY_AT_RE = re.compile(r"(?:retry[- _]?after|retry at|resets? at|try again (?:at|after))[\"']?\s*[:=]?\s*[\"']?"
+                          r"(\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d))", re.I)
+
+
+def parse_retry_hint(text: str) -> tuple[float | None, str | None]:
+    """(seconds, ISO timestamp) as stated by the provider; (None, None) when it states neither.
+    A bare number is seconds, as in the HTTP Retry-After header."""
+    at = _RETRY_AT_RE.search(text or "")
+    if at:
+        return None, at.group(1)
+    m = _RETRY_AFTER_RE.search(text or "")
+    if not m:
+        return None, None
+    unit = (m.group(2) or "s").lower()
+    scale = 0.001 if unit == "ms" else 3600 if unit.startswith("h") else 60 if unit.startswith("m") else 1
+    return float(m.group(1)) * scale, None
+
+
 def classify_failure(text: str) -> ErrorCategory:
+    if _RATE_RE.search(text or "") and not _ALLOWANCE_RE.search(text or ""):
+        return ErrorCategory.RATE_LIMITED
     for category, pattern in _CLASSIFIERS:
         if pattern.search(text or ""):
             return category
@@ -483,6 +511,8 @@ class ProviderAdapter(ABC):
         result.output_bytes = proc.stdout_bytes
         result.output_truncated = proc.stdout_truncated
         combined = (proc.stderr or "") + "\n" + (proc.stdout or "")
+        if proc.exit_code != 0 or '"is_error": true' in combined or '"status": "ERROR"' in combined:
+            result.retry_after_s, result.retry_at = parse_retry_hint(combined)
 
         if proc.launch_error:
             result.status, result.error_category = "error", ErrorCategory.NOT_INSTALLED.value

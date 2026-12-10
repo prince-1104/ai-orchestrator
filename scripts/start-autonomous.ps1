@@ -45,20 +45,31 @@ else {
 }
 if ($DevBranch) { $cli += @("--dev-branch", $DevBranch) }
 
-Push-Location $Root
+# The guard removes API billing overrides from this process; the caller's shell gets them back at exit.
+$Saved = @{}
+Get-ChildItem Env: | Where-Object { $_.Name -match '^(ANTHROPIC_|CLAUDE_CODE_USE_)' } |
+  ForEach-Object { $Saved[$_.Name] = $_.Value }
 try {
-  & $Py @cli
-  if ($LASTEXITCODE -ne 0) { throw "No session was granted; Claude was not started." }
-} finally { Pop-Location }
-if ($NoLaunch) { return }
+  # Verified before any session is granted, so a refusal leaves no authority behind.
+  & (Join-Path $PSScriptRoot "check-claude-auth.ps1") -Directory $RepoPath
 
-Push-Location $RepoPath
-try {
-  & claude --settings (Join-Path $Root "config\claude-autonomous-session.json") --permission-mode auto
-} finally {
-  Pop-Location
   Push-Location $Root
-  & $Py -m orchestrator mcp-auth revoke
-  & $Py -m orchestrator mcp-auth revoke-write
-  Pop-Location
+  try {
+    & $Py @cli
+    if ($LASTEXITCODE -ne 0) { throw "No session was granted; Claude was not started." }
+  } finally { Pop-Location }
+  if ($NoLaunch) { return }
+
+  Push-Location $RepoPath
+  try {
+    & claude --settings (Join-Path $Root "config\claude-autonomous-session.json") --permission-mode auto
+  } finally {
+    Pop-Location
+    Push-Location $Root
+    & $Py -m orchestrator mcp-auth revoke
+    & $Py -m orchestrator mcp-auth revoke-write
+    Pop-Location
+  }
+} finally {
+  foreach ($name in $Saved.Keys) { Set-Item -LiteralPath "Env:$name" -Value $Saved[$name] }
 }

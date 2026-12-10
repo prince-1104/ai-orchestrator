@@ -31,6 +31,7 @@ from .circuit import ProbeUnavailable
 from .clock import iso
 from .config import Config
 from .failures import FailureKind, kind_from_category
+from .intelligence import note_outcome, plan_mode_verified
 from .logstore import UNKNOWN, UsageLog
 from .providers.base import ProviderAdapter, TaskRequest, TaskResult
 from .redaction import redact, redact_obj
@@ -138,6 +139,8 @@ class Coordinator:
         fb = config.raw["coordinator"]["fallback"]
         self.fallback_enabled = bool(fb["enabled"]) and "analysis" in fb["execution_modes"]
         self.recoverable = {FailureKind(k) for k in fb["recoverable_failures"]}
+        if FailureKind.QUOTA_EXHAUSTED in self.recoverable:   # rate limits were reported as quota before 4F.5.2,
+            self.recoverable.add(FailureKind.RATE_LIMITED)    # so an existing configuration keeps its fallback
         self.max_attempts = runtime.budgets.s.max_attempts_per_task
         for name in list(runtime.quota.fetchers):   # live quota queries reuse the coordinator's adapters
             runtime.quota.fetchers[name] = (lambda p=name: self.adapter(p).get_usage())
@@ -235,6 +238,9 @@ class Coordinator:
                 if v.get("verdict") != "subscription":
                     reason = ("billing_not_verified", f"subscription-only billing not verified "
                                                       f"({v.get('verdict')}: {v.get('reason', '')})")
+                elif self._m(cand).plan_routing and not plan_mode_verified(self._m(cand), v.get("plan")):
+                    reason = ("billing_mode_unverified",
+                              f"account plan {v.get('plan')!r} no longer fixes this model's billing pool")
             if reason is None:
                 b = self.rt.budgets.preview(cand.provider, task_id_for_budget, cand.unknown_quota)
                 budgets[cand.provider] = b
@@ -370,7 +376,7 @@ class Coordinator:
                          "failure_kind": kind.value}
                 break
             # Re-plan from fresh state: exhausted groups, opened circuits and budgets are re-evaluated.
-            if kind == FailureKind.TRANSIENT_NETWORK_FAILURE:
+            if kind in (FailureKind.TRANSIENT_NETWORK_FAILURE, FailureKind.RATE_LIMITED):
                 excluded_providers.add(cand.provider)
             nxt = self.plan(spec, approved=approved, refresh=True, exclude=tried,
                             exclude_providers=excluded_providers, task_id_for_budget=spec.task_id,
@@ -457,8 +463,10 @@ class Coordinator:
                     pass
         elif kind not in (FailureKind.UNSAFE_REQUEST, FailureKind.CONFIGURATION, FailureKind.LOCAL_BUSY):
             effect = self.rt.circuits.record_failure(kind, cand.provider, cand.model, cand.groups,
-                                                     result.error_message or "")
+                                                     result.error_message or "",
+                                                     retry_after_s=result.retry_after_s, retry_at=result.retry_at)
         self.rt.circuits.release_probes(held, owner)
+        note_outcome(self.rt.quota, cand.provider, cand.model, kind)
         record["circuit_effect"] = effect
         self._persist_attempt(record, final=False)
         self.rt.tasks.add_attempt(spec.task_id, {**record, "model": cand.model})

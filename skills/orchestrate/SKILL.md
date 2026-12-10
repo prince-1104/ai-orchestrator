@@ -20,6 +20,12 @@ You are the orchestrator. External workers (Cursor, Antigravity) are optional, c
 9. **Never delegate the same task twice.** Reuse the same `execution_request_id` only to retry the identical call after a lost response (it will not re-run the worker). If a result is poor, refine the question under a new `task_id` once, then do the work yourself.
 10. **Stop when no safe provider exists.** On `NO_ELIGIBLE_PROVIDER`, `APPROVAL_REQUIRED`, an expired routing decision you cannot refresh, a blocker, `requires_operator_review`, or an ambiguous execution: report it with the stated reason and continue without delegation. Do not retry around a block, rephrase the task to dodge routing policy, or ask the operator to weaken limits.
 
+## Models and quota
+
+Do not ask the operator which provider or model to use for a routine task, how much quota is left, or whether to refresh it. `route_task` and `delegate_task` refresh login status, model listings and (where the provider has a usage command) quota themselves, and choose among what is eligible and authorized. Take the routed choice; set `preferred_model` only when the task or the user calls for one.
+
+This changes nothing about authority or step 10. Report a real blocker once, with its reason: expired login, unconfirmed overage protection, unverified billing mode, exhaustion that only fresh operator evidence can clear, or no eligible model.
+
 ## Rules
 
 - Never run `mcp-auth`, `eng` or other operator commands; tell the operator what they would need to run.

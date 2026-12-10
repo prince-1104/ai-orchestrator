@@ -69,3 +69,10 @@ for one typed confirmation, starts Claude with `--permission-mode auto` and `con
 * A session is bound to one base commit. Later plans in it do not see work already merged into the dev branch; merge
   that branch yourself and start a new session to build on it.
 * A conflicting or jointly failing plan is not merged; it stays as task branches for you.
+
+## Claude subscription guard
+
+`start-autonomous.ps1` removes API billing override variables from its own process, then requires
+`claude auth status` to report a claude.ai subscription login. Otherwise it stops before granting a
+session. Your user and machine variables are not changed. The guard does not cover `claude` started
+any other way.

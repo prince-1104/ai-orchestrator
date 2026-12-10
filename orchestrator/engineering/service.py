@@ -351,8 +351,8 @@ class EngineeringService:
         live = not dry_run
         blockers, session = self._gates(t, spec, plan, live)
         rt = self.orch._rt()
-        router = self.orch._router(rt)
-        cands, cand_notes, meta = self._candidates(spec, plan, session, rt, router, live)
+        router = self.orch._fresh_router(rt)
+        cands, cand_notes, meta =self._candidates(spec, plan, session, rt, router, live)
         if dry_run:
             return self._out({
                 "ok": not blockers and bool(cands), "mode": "dry_run", "task_id": t["task_id"], "inference_invoked": False,
@@ -511,8 +511,8 @@ class EngineeringService:
         if session["session_id"] != prev.session_id:
             return None, "write_session_changed"
         rt = self.orch._rt()
-        router = self.orch._router(rt)
-        cands, _, _ = self._candidates(spec, plan, session, rt, router, True)
+        router = self.orch._fresh_router(rt)
+        cands, _, _ =self._candidates(spec, plan, session, rt, router, True)
         cand = next((c for c in cands if (c.provider, c.model) == (prev.provider, prev.model)), None)
         if cand is None:
             return None, "provider_no_longer_eligible"

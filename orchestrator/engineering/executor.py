@@ -23,6 +23,7 @@ from ..budget import BudgetManager
 from ..circuit import CircuitStore
 from ..clock import Clock, iso, parse_ts
 from ..failures import FailureKind, kind_from_category
+from ..intelligence import note_outcome
 from ..providers.base import ProviderAdapter, TaskRequest, TaskResult
 from ..redaction import redact
 from ..state import StateDB
@@ -172,7 +173,7 @@ class AttemptRunner:
         self.budgets.finish(ctx.attempt_id, res.duration_s)
         self._handle_done(ctx, "CANCELLED" if res.cancelled else "TIMED_OUT" if res.timed_out else "EXITED",
                           res.cancel_reason or "")
-        self._record_health(ctx, kind, result.error_message or "")
+        self._record_health(ctx, kind, result.error_message or "", result.retry_after_s, result.retry_at)
         self.circuits.release_probes(ctx.probes, ctx.attempt_id)
 
         evidence = self._evidence(res, report, after, before)
@@ -330,14 +331,17 @@ class AttemptRunner:
                                "input_tokens": result.input_tokens, "output_tokens": result.output_tokens,
                                "quota_groups": ctx.groups, "kind": "attempt"})
 
-    def _record_health(self, ctx: AttemptContext, kind: FailureKind | None, message: str) -> None:
+    def _record_health(self, ctx: AttemptContext, kind: FailureKind | None, message: str,
+                       retry_after_s: float | None = None, retry_at: str | None = None) -> None:
+        note_outcome(self.circuits.quota, ctx.provider, ctx.model, kind)
         if kind is None:
             self.circuits.record_success(ctx.provider, ctx.model, ctx.groups)
         elif kind == FailureKind.QUOTA_EXHAUSTED:
             ident = list(ctx.quota_group_ids) if len(ctx.quota_group_ids) == 1 and ctx.quota_policy == "shared_group" else []
             self.circuits.record_failure(kind, ctx.provider, ctx.model, ctx.groups, message, identified_groups=ident)
         elif kind not in (FailureKind.UNSAFE_REQUEST, FailureKind.CONFIGURATION, FailureKind.LOCAL_BUSY):
-            self.circuits.record_failure(kind, ctx.provider, ctx.model, ctx.groups, message)
+            self.circuits.record_failure(kind, ctx.provider, ctx.model, ctx.groups, message,
+                                         retry_after_s=retry_after_s, retry_at=retry_at)
 
     def _finish(self, ctx: AttemptContext, state: str, reason: str, evidence: dict[str, Any], *,
                 verification: dict[str, Any] | None = None, counted: bool = True,
