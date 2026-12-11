@@ -94,3 +94,22 @@ Claude Code processes 648 MB total. Worker memory and tokens per run: to measure
   them ([(1, 7)], 5); signatures and test command correct. Lesson: every task in a repo with failing tests fails the
   suite, so the parallel plan now starts with `fix` and `overlap`/`duration` depend on it.
   Cursor grant was not recorded (only the antigravity session exists); operator to re-run it.
+- 2026-12-11: Cursor write failed at start: `--sandbox enabled` is macOS/Linux only. Fixed (5c4367a, operator chose
+  allowlist mode + guard). Operator recorded the Antigravity canary-pass.
+- 2026-12-11: **Cursor writing canary LIVE, COMPLETED** (`intervals-fix-2.fix-merge`, composer-2.5, attempt
+  intervals-fix-2.fix-merge-a1-1d945476, commit c644ff1): one-line `max(...)` fix, boundary ok, main clean,
+  unittest 5/5 passed; Claude checked 10/10 extra edge cases; recorded via record_context.
+
+## Next: Milestone H session (also covers parallel + dependent tasks of F)
+Operator, once: canary-pass cursor; merge the two reviewed branches into the canary main; start one autonomous session:
+`.\scripts\start-autonomous.ps1 -Repo C:\Users\hp\canary-repo-4f5 -Minutes 120 -Providers cursor,antigravity -Budget 6
+-Concurrency 2 -Corrections 1 -AllowPaths 'app/**','tests/**','scheduling/**','README.md' -Profiles canary-unit
+-DevBranch ai-dev/booking`
+In that session (cwd = canary repo) the operator says: "Resume Milestone H from C:\Users\hp\ai-orchestrator\COMPLETION_PLAN.md"
+and gives the requirement below. Claude plans it (writing-plans → submit_plan with parallel + dependent subtasks),
+dispatches, reviews diffs, corrects at most once, calls propose_integration, records context, and reports.
+Requirement: "Add a small booking web app: a JSON HTTP API using only the Python standard library to list, create and
+cancel bookings, rejecting invalid times and bookings that conflict with existing ones; a single-page frontend served by
+the same server that lists bookings and lets me add and cancel them with clear error messages; automated tests; and a
+README section on running it."
+Budget: 6 writing attempts incl. corrections; keep the plan to ~4 tasks.
