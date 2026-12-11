@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import re
+import sys
+from pathlib import Path
 from typing import Any
 
 from ..errors import ErrorCategory, MissingOutputError, OrchestratorError
@@ -136,12 +139,16 @@ class CursorAdapter(ProviderAdapter):
         flags = set(d.get("flags", []))
         missing = sorted({"--print", "--output-format", "--workspace", "--sandbox"} - flags)
         sandbox = self.choices("--sandbox")
-        ok = not missing and "enabled" in sandbox and "json" in self.choices("--output-format")
+        mode = "enabled" if self.os_sandbox_available() else "disabled"
+        ok = not missing and mode in sandbox and "json" in self.choices("--output-format")
         return {
             "provider": self.name, "controlled_write_supported": ok, "status": "candidate" if ok else "analysis_only",
             "verified": False, "missing_flags": missing,
-            "mechanism": "agent --print in default agent mode, --sandbox enabled, --workspace <managed worktree>; "
-                         "never --force/--yolo/--auto-review",
+            "mechanism": (f"agent --print in default agent mode, --sandbox {mode}, --workspace <managed worktree>; "
+                          "never --force/--yolo/--auto-review"
+                          + ("" if mode == "enabled" else
+                             "; no OS sandbox on Windows: Cursor's allowlist mode, refused if any allowlist "
+                             "permits wildcard shell commands")),
             "headless": "--print" in flags, "structured_output": "json" in self.choices("--output-format"),
             "workspace_selection": "--workspace" in flags, "effort_selection": "encoded in the model id",
             "file_editing": "help states --print has access to all tools including write and shell; no per-path "
@@ -157,13 +164,48 @@ class CursorAdapter(ProviderAdapter):
         for flag in ("--print", "--output-format", "--workspace", "--sandbox"):
             if not self.has_flag(flag):
                 raise OrchestratorError(f"installed agent lacks required flag {flag}", ErrorCategory.UNSUPPORTED)
-        args = ["--print", "--output-format", "json", "--sandbox", "enabled", "--workspace", request.workspace]
+        allow: dict[str, tuple[str, ...]] = {}
+        mode = "enabled"
+        if not self.os_sandbox_available():
+            # Cursor's sandbox exists only on macOS/Linux. Its Windows fallback is allowlist mode, which is only as
+            # narrow as the allowlists it reads, so refuse unless they grant no wildcard shell access.
+            broad = self.broad_shell_permissions(request.workspace)
+            if broad:
+                raise OrchestratorError("Cursor allowlist permits wildcard shell commands, refusing allowlist-mode "
+                                        f"writing: {broad[:3]}", ErrorCategory.CONFIG)
+            mode, allow = "disabled", {"--sandbox": ("disabled",)}
+        args = ["--print", "--output-format", "json", "--sandbox", mode, "--workspace", request.workspace]
         if request.trust_workspace and self.has_flag("--trust"):
             args.append("--trust")          # only ever set for orchestrator-created worktrees
         if model:
             args += ["--model", model]
         args.append(request.prompt)
-        return args, (), {}
+        return args, (), allow
+
+    @staticmethod
+    def os_sandbox_available() -> bool:
+        """`agent --sandbox enabled` fails on Windows: 'Sandbox requires macOS or Linux' (observed 2026-12-11)."""
+        return sys.platform != "win32"
+
+    @staticmethod
+    def broad_shell_permissions(workspace: str) -> list[str]:
+        """Shell allowlist entries that are wildcards, from the user config and the worktree's project config.
+        An unreadable config counts as broad (fail closed); a missing one adds nothing."""
+        found: list[str] = []
+        for path in (Path.home() / ".cursor" / "cli-config.json", Path(workspace) / ".cursor" / "cli.json"):
+            if not path.exists():
+                continue
+            try:
+                allow = (json.loads(path.read_text(encoding="utf-8")).get("permissions") or {}).get("allow") or []
+            except (OSError, ValueError, AttributeError):
+                found.append(f"{path.name}: unreadable")
+                continue
+            for entry in allow:
+                text = str(entry).replace(" ", "")
+                if not isinstance(entry, str) or text in ("*", "Shell", "Shell()") or (
+                        text.startswith("Shell(") and "*" in text):
+                    found.append(f"{path.name}: {entry}")
+        return found
 
     def parse_success_payload(self, payload: Any, result: TaskResult) -> None:
         if not isinstance(payload, dict) or not ({"result", "is_error", "type"} & set(payload)):

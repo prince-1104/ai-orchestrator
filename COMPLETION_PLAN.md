@@ -84,3 +84,13 @@ Claude Code processes 648 MB total. Worker memory and tokens per run: to measure
 ## Log
 - 2026-12-10: plan approved; inspection done. Skills installed; global rules written; Claude-Mem fixed (PATH, Chroma off);
   route matrix; canary plans fixed (`canary-unit`, moderate) and added (readme, parallel); canary repo `.ai/` committed.
+- 2026-12-11: plans `intervals-fix-1` and `readme-1` submitted (base 71d349a, clean). Dry runs: only blockers are
+  `no_write_session` + `write_canary_not_passed` (a canary session waives the latter, service.py:353). Waiting on the
+  operator batch; on resume, dispatch both live with `wait_seconds`, then inspect diffs.
+- 2026-12-11: **Antigravity writing canary LIVE** (`readme-1.readme`, gemini-4-hydrogen-medium, attempt
+  readme-1.readme-a1-49d7e5de, commit 75dd788 on `ai/task-readme-1.readme`): README.md only (+31), boundary and
+  protected paths compliant, main checkout clean, verification ran. State FAILED only because the fixture's base fails
+  2 tests (the known merge_intervals bug, reproduced on 71d349a). Semantic review: both examples verified by running
+  them ([(1, 7)], 5); signatures and test command correct. Lesson: every task in a repo with failing tests fails the
+  suite, so the parallel plan now starts with `fix` and `overlap`/`duration` depend on it.
+  Cursor grant was not recorded (only the antigravity session exists); operator to re-run it.

@@ -4,11 +4,13 @@ restrictions, credential redaction and the MCP surface (no authority is reachabl
 from __future__ import annotations
 
 import inspect
+import json
 import os
 import re
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from orchestrator.cli import build_parser
 from orchestrator.clock import FakeClock
@@ -20,6 +22,7 @@ from orchestrator.execution import FORBIDDEN_FLAGS, validate_args
 from orchestrator.errors import UnsafeArgumentError
 from orchestrator.mcp_server.authorization import AuthorizationDenied
 from orchestrator.providers.base import TaskRequest
+from orchestrator.providers.cursor import CursorAdapter
 from tests.eng_fixtures import EngCase, git, sub
 from tests.helpers import TempDirTestCase
 
@@ -197,15 +200,67 @@ class ProviderWriteCapability(EngCase):
 
     def test_cursor_write_arguments_use_the_documented_sandbox_and_no_bypass(self):
         self.eng_setup({"cursor": "w_ok"})
-        p = self.prepare("cursor", model="composer-2.5")
+        with mock.patch.object(CursorAdapter, "os_sandbox_available", return_value=True):
+            p = self.prepare("cursor", model="composer-2.5")
         a = p["args"]
         self.assertIn("--sandbox", a)
         self.assertEqual(a[a.index("--sandbox") + 1], "enabled")
+        self.assertEqual(p["allow_flag_values"], {})                                     # no exemption with a sandbox
         self.assertIn("--workspace", a)
         self.assertIn("--trust", a)                                                       # managed worktree only
         for bad in ("--force", "-f", "--yolo", "--auto-review", "--approve-mcps", "--api-key", "--cloud", "--mode"):
             self.assertNotIn(bad, a)
         validate_args(a, False, p["value_flags"], p["allow_flag_values"])
+
+    def windows_cursor(self, user_allow=None, project_allow=None, raw_user=None, setup=True):
+        """Cursor on a platform without its OS sandbox, with the given allowlists (None = no config file)."""
+        if setup:
+            self.eng_setup({"cursor": "w_ok"})
+        home = self.tmp / "home"
+        (home / ".cursor").mkdir(parents=True, exist_ok=True)
+        cfg = home / ".cursor" / "cli-config.json"
+        cfg.unlink(missing_ok=True)
+        if raw_user is not None:
+            cfg.write_text(raw_user, encoding="utf-8")
+        elif user_allow is not None:
+            cfg.write_text(json.dumps({"permissions": {"allow": user_allow, "deny": []}}), encoding="utf-8")
+        proj = self.tmp / "ws-req" / ".cursor" / "cli.json"
+        proj.unlink(missing_ok=True)
+        if project_allow is not None:
+            proj.parent.mkdir(parents=True, exist_ok=True)
+            proj.write_text(json.dumps({"permissions": {"allow": project_allow}}), encoding="utf-8")
+        return [mock.patch.object(CursorAdapter, "os_sandbox_available", return_value=False),
+                mock.patch.object(Path, "home", return_value=home)]
+
+    def test_cursor_without_os_sandbox_uses_allowlist_mode_with_a_narrow_exemption(self):
+        patches = self.windows_cursor(user_allow=["Shell(ls)"])
+        with patches[0], patches[1]:
+            p = self.prepare("cursor", model="composer-2.5")
+            cap = self.svc._adapter("cursor").write_capability()
+        a = p["args"]
+        self.assertEqual(a[a.index("--sandbox") + 1], "disabled")
+        self.assertEqual(p["allow_flag_values"], {"--sandbox": ("disabled",)})
+        for bad in ("--force", "-f", "--yolo", "--auto-review", "--approve-mcps", "--mode"):
+            self.assertNotIn(bad, a)
+        validate_args(a, False, p["value_flags"], p["allow_flag_values"])
+        with self.assertRaises(UnsafeArgumentError):                                      # still forbidden elsewhere
+            validate_args(a, False, p["value_flags"])
+        self.assertTrue(cap["controlled_write_supported"], cap)
+        self.assertIn("allowlist mode", cap["mechanism"])
+
+    def test_cursor_allowlist_mode_refuses_wildcard_shell_permissions(self):
+        from orchestrator.errors import OrchestratorError
+        cases = {"user Shell(*)": dict(user_allow=["Shell(ls)", "Shell(*)"]),
+                 "user bare Shell": dict(user_allow=["Shell"]),
+                 "project wildcard": dict(user_allow=["Shell(ls)"], project_allow=["Shell(git *)"]),
+                 "unreadable user config": dict(raw_user="{not json")}
+        self.eng_setup({"cursor": "w_ok"})
+        for name, kw in cases.items():
+            with self.subTest(name):
+                patches = self.windows_cursor(setup=False, **kw)
+                with patches[0], patches[1], self.assertRaises(OrchestratorError) as ctx:
+                    self.prepare("cursor", model="composer-2.5")
+                self.assertEqual(ctx.exception.category.value, "config_error")
 
     def test_antigravity_write_arguments_use_accept_edits_with_sandbox_never_auto(self):
         self.eng_setup({"antigravity": "w_ok"})
