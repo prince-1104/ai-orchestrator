@@ -26,7 +26,7 @@ class RedactionTests(unittest.TestCase):
         samples = {
             "anthropic": "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123",
             "openai": "sk-proj-abcdefghijklmnopqrstuvwx",
-            "google": "AIzaSyA1234567890abcdefghijklmnopqrstuv",
+            "google": "AIza" + "Sy" + "x" * 33,
             "jwt": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
             "bearer": "Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456",
             "kv": 'api_key="s3cr3tvalue99"',
@@ -54,7 +54,7 @@ class BillingProtectionTests(TempDirTestCase):
     PARENT = {
         "PATH": "C:\\bin", "SYSTEMROOT": "C:\\Windows", "USERPROFILE": "C:\\Users\\x",
         "ANTHROPIC_API_KEY": FAKE_KEY, "ANTHROPIC_BASE_URL": "https://gateway.example",
-        "CURSOR_API_KEY": "key_abcdefghijklmnopqrstuvwxyz", "GEMINI_API_KEY": "AIzaFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE12",
+        "CURSOR_API_KEY": "key_abcdefghijklmnopqrstuvwxyz", "GEMINI_API_KEY": "AIza" + "c" * 35,
         "GOOGLE_GENAI_USE_VERTEXAI": "true", "CLAUDE_CODE_USE_BEDROCK": "1", "OPENAI_API_KEY": "sk-xxxxxxxxxxxxxxxxxxxxxxxx",
         "RANDOM_SERVICE_SECRET": "zzz", "SOME_UNRELATED_VAR": "1",
     }
