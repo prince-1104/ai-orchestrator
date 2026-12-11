@@ -78,7 +78,7 @@ Claude Code processes 648 MB total. Worker memory and tokens per run: to measure
 - [x] E. Route matrix recorded; no router change needed.
 - [ ] F. Real coding: canaries → parallel + dependent → integration into `ai-dev/`. Waiting on operator batch.
 - [~] G. Idle measurements done; per-run tokens/memory during F.
-- [ ] H. Benchmark.
+- [~] H. Benchmark: plan booking-1 4/4 COMPLETED and reviewed; integration waits on the operator (see Log 2026-12-11).
 - [x] Everyday quick start: docs/QUICKSTART.md.
 
 ## Log
@@ -100,6 +100,15 @@ Claude Code processes 648 MB total. Worker memory and tokens per run: to measure
   intervals-fix-2.fix-merge-a1-1d945476, commit c644ff1): one-line `max(...)` fix, boundary ok, main clean,
   unittest 5/5 passed; Claude checked 10/10 extra edge cases; recorded via record_context.
 
+- 2026-12-11: **Milestone H run** (plan `booking-1`, base 0323694): store || frontend -> api -> readme, all Antigravity
+  (hydrogen-medium x3, hydrogen-low for readme; 4 attempts, 0 corrections). All COMPLETED, mechanical verification passed.
+  Claude review: store/API/page correct; 23/23 tests; curl smoke test of every route; page renders in headless Edge
+  (Chrome extension not connected, so form clicks not exercised). One defect: README curl example sends numeric
+  start/end (API answers 400). Preauthorized merge into `ai-dev/booking` refused `path_not_authorized`: autonomy.py:107-112
+  diffs from the plan base, so inherited prerequisite files hit the dependent task's protected_paths (my plan protected
+  app/bookings.py in api, app/** in readme). Workers' own commits were in bounds. Recorded D-001 + HANDOFF finding.
+  Operator: review proposal ip-449865c5623d, fix the README example, then approve-integration/integrate.
+
 ## Next: Milestone H session (also covers parallel + dependent tasks of F)
 Operator, once: canary-pass cursor; merge the two reviewed branches into the canary main; start one autonomous session:
 `.\scripts\start-autonomous.ps1 -Repo C:\Users\hp\canary-repo-4f5 -Minutes 120 -Providers cursor,antigravity -Budget 6
@@ -113,3 +122,4 @@ cancel bookings, rejecting invalid times and bookings that conflict with existin
 the same server that lists bookings and lets me add and cancel them with clear error messages; automated tests; and a
 README section on running it."
 Budget: 6 writing attempts incl. corrections; keep the plan to ~4 tasks.
+State before H (2026-12-11): canary main = 0323694 (fix + README merged), clean, unittest 5/5 OK.
