@@ -51,6 +51,11 @@ def ref_head(repo: Path, branch: str) -> str | None:
     return r.out.strip() if r.code == 0 else None
 
 
+def changed_files(repo: Path, start: str, end: str) -> list[str]:
+    out = git(repo, ["diff", "--name-only", "--no-renames", start, end]).out
+    return [f for f in out.split("\n") if f]
+
+
 # ------------------------------------------------------------------ record (written by the operator CLI only)
 def record(store: EngStore, *, session_id: str, repo: str, dev_branch: str | None, max_corrections: int) -> None:
     if not 0 <= max_corrections <= MAX_CORRECTIONS:
@@ -103,12 +108,21 @@ def integrate(store: EngStore, auth: Any, proposal: dict[str, Any],
             return no("not_verified", t["task_id"])
         if ref_head(repo, e["branch"]) != e["commit"]:
             return no("task_branch_moved", t["task_id"])
-        protected = effective_protected(session["protected_paths"], t["spec"]["protected_paths"])
-        allowed = list(t["spec"]["allowed_paths"])
-        for dep in tasks:                                  # inherited prerequisite files are in this branch too
-            allowed += dep["spec"]["allowed_paths"]
-        for f in git(repo, ["diff", "--name-only", "--no-renames", plan["base_commit"], e["commit"]]).out.split("\n"):
-            if f and (matches_any(protected, f) or not matches_any(allowed, f)):
+        # The task's own changes start where its worktree started, after prerequisites were merged in: they must fit
+        # the task's own allowed and protected paths. Inherited files were checked as their own task's changes.
+        wt = store.get_worktree(t["task_id"])
+        start = (wt["head_commit"] or wt["base_commit"]) if wt else None
+        if not start or git(repo, ["merge-base", "--is-ancestor", start, e["commit"]], check=False).code != 0:
+            return no("task_start_unknown", t["task_id"])
+        own_protected = effective_protected(session["protected_paths"], t["spec"]["protected_paths"])
+        for f in changed_files(repo, start, e["commit"]):
+            if matches_any(own_protected, f) or not matches_any(t["spec"]["allowed_paths"], f):
+                return no("path_not_authorized", f"{t['task_id']}: {f}"[:200])
+        # The whole branch, inherited files included, must stay within the plan and the session's protected paths.
+        plan_allowed = [p for dep in tasks for p in dep["spec"]["allowed_paths"]]
+        session_protected = effective_protected(session["protected_paths"])
+        for f in changed_files(repo, plan["base_commit"], e["commit"]):
+            if matches_any(session_protected, f) or not matches_any(plan_allowed, f):
                 return no("path_not_authorized", f"{t['task_id']}: {f}"[:200])
 
     head = ref_head(repo, branch)
