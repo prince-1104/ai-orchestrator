@@ -16,7 +16,7 @@ not exercised), **OPERATOR** (waiting on an operator action), **SKIP** (optional
 | Professional skills, conflict rules | LIVE (installed, listed in session) | inventory below |
 | Claude-Mem search | LIVE (FTS5, 0.33 s) | capture: OPERATOR (restart Claude Code) |
 | Writing in worktrees, boundary checks, verification, correction | FAKE | OPERATOR batch below |
-| Parallel writers (2), dependent task inheritance | LIVE | 2026-12-11 plan booking-1 (Log); preauthorized ai-dev/ merge refused, see Log |
+| Parallel writers (2), dependent task inheritance | LIVE | 2026-12-11 plan booking-1 (Log); preauthorized ai-dev/ merge: check fixed (32de8cf), live rerun pending |
 | Cursor Auto | OPERATOR, optional | low value: lacks `reasoning_standard`/`test_design` |
 | I Have ADHD skill, OmniRoute | SKIP | no gap they fill (see Decisions) |
 
@@ -76,7 +76,7 @@ Claude Code processes 648 MB total. Worker memory and tokens per run: to measure
 - [x] B/C. Skills installed selectively; global hierarchy; inventory verified; no new hooks.
 - [~] D. Context/memory: `.ai/` flow LIVE (WORKFLOW §4); Claude-Mem retrieval in the orchestrate skill; capture after restart.
 - [x] E. Route matrix recorded; no router change needed.
-- [~] F. Real coding: canaries LIVE; parallel + dependent LIVE (booking-1). Open: preauthorized integration into `ai-dev/` (refused, see Log).
+- [~] F. Real coding: canaries LIVE; parallel + dependent LIVE (booking-1). Open: live rerun of preauthorized integration into `ai-dev/` (check fixed in 32de8cf, see Log).
 - [~] G. Idle measurements done; per-run tokens/memory during F.
 - [x] H. Benchmark: plan booking-1 4/4 COMPLETED, reviewed, on canary main 7597eb1 (README fix included).
 - [x] Everyday quick start: docs/QUICKSTART.md.
@@ -115,6 +115,14 @@ Claude Code processes 648 MB total. Worker memory and tokens per run: to measure
   `ai-dev/booking` unused. Open for F: preauthorized integration still unproven; fix the protected-path check
   (autonomy.py:107-112, diff each task from its inherited base) or keep dependent tasks free of protected_paths
   that cover prerequisite files (D-001), then rerun. Per-run tokens/memory (G) not measured in this run.
+- 2026-12-11: **Protected-path check fixed** (32de8cf, autonomy.py `integrate`): each task's own diff (worktree start
+  after prerequisite merges -> task commit) must fit its allowed/protected paths; the whole branch from the plan base
+  must fit the plan's allowed paths and the session's protected paths; a commit not descending from its recorded
+  start is refused (`task_start_unknown`). 3 new tests (booking-1 repro failed before the fix); autonomy 22/22;
+  full suite 576/577, the 1 failure is test_live_write_flag_ships_disabled from the operator's uncommitted
+  `live_write_enabled: true`. booking-1 inputs would now pass (api own: app/server.py, tests/test_server.py;
+  readme own: README.md); not rerun live (proposal superseded). Operator: `/mcp` reconnect to load the fix, then
+  prove preauthorized integration on the next autonomous plan. D-001 in the canary .ai/ is now only a precaution.
 
 ## Next: Milestone H session (also covers parallel + dependent tasks of F)
 Operator, once: canary-pass cursor; merge the two reviewed branches into the canary main; start one autonomous session:
