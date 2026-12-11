@@ -16,7 +16,7 @@ not exercised), **OPERATOR** (waiting on an operator action), **SKIP** (optional
 | Professional skills, conflict rules | LIVE (installed, listed in session) | inventory below |
 | Claude-Mem search | LIVE (FTS5, 0.33 s) | capture: OPERATOR (restart Claude Code) |
 | Writing in worktrees, boundary checks, verification, correction | FAKE | OPERATOR batch below |
-| Parallel writers (2), dependent task inheritance | FAKE | plans ready: docs/canary_plan.parallel.json |
+| Parallel writers (2), dependent task inheritance | LIVE | 2026-12-11 plan booking-1 (Log); preauthorized ai-dev/ merge refused, see Log |
 | Cursor Auto | OPERATOR, optional | low value: lacks `reasoning_standard`/`test_design` |
 | I Have ADHD skill, OmniRoute | SKIP | no gap they fill (see Decisions) |
 
@@ -76,9 +76,9 @@ Claude Code processes 648 MB total. Worker memory and tokens per run: to measure
 - [x] B/C. Skills installed selectively; global hierarchy; inventory verified; no new hooks.
 - [~] D. Context/memory: `.ai/` flow LIVE (WORKFLOW §4); Claude-Mem retrieval in the orchestrate skill; capture after restart.
 - [x] E. Route matrix recorded; no router change needed.
-- [ ] F. Real coding: canaries → parallel + dependent → integration into `ai-dev/`. Waiting on operator batch.
+- [~] F. Real coding: canaries LIVE; parallel + dependent LIVE (booking-1). Open: preauthorized integration into `ai-dev/` (refused, see Log).
 - [~] G. Idle measurements done; per-run tokens/memory during F.
-- [~] H. Benchmark: plan booking-1 4/4 COMPLETED and reviewed; integration waits on the operator (see Log 2026-12-11).
+- [x] H. Benchmark: plan booking-1 4/4 COMPLETED, reviewed, on canary main 7597eb1 (README fix included).
 - [x] Everyday quick start: docs/QUICKSTART.md.
 
 ## Log
@@ -108,6 +108,13 @@ Claude Code processes 648 MB total. Worker memory and tokens per run: to measure
   diffs from the plan base, so inherited prerequisite files hit the dependent task's protected_paths (my plan protected
   app/bookings.py in api, app/** in readme). Workers' own commits were in bounds. Recorded D-001 + HANDOFF finding.
   Operator: review proposal ip-449865c5623d, fix the README example, then approve-integration/integrate.
+- 2026-12-11: **H closed.** README example fixed on `fix/booking-readme` (cd57fb6; README curl run verbatim: 201).
+  At the operator's request Claude merged into canary main: `ai-context/booking-1` (8b2a2dd: .ai review + D-001) and
+  `fix/booking-readme` (7597eb1: all four task commits + fix). Main: unittest 23/23 OK; smoke test from main
+  (GET / 200, create 201, overlap 409, cancel 200). Proposal ip-449865c5623d is superseded: do not integrate it;
+  `ai-dev/booking` unused. Open for F: preauthorized integration still unproven; fix the protected-path check
+  (autonomy.py:107-112, diff each task from its inherited base) or keep dependent tasks free of protected_paths
+  that cover prerequisite files (D-001), then rerun. Per-run tokens/memory (G) not measured in this run.
 
 ## Next: Milestone H session (also covers parallel + dependent tasks of F)
 Operator, once: canary-pass cursor; merge the two reviewed branches into the canary main; start one autonomous session:
