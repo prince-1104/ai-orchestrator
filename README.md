@@ -89,7 +89,8 @@ Worktrees isolate Git, not your machine; they are not a security sandbox.
 |---|---|
 | Read-only analysis on Cursor and Antigravity | Available; answers verified live on both (2026-12-10) |
 | Shared project context (`.ai/`, `record_context`) | Available; provider switch and restart verified live (2026-12-10, [docs/WORKFLOW.md](docs/WORKFLOW.md)) |
-| Claude-Mem | Installed for Claude Code (v17.3.2, subscription billing); setup and Windows notes in [docs/WORKFLOW.md](docs/WORKFLOW.md) |
+| Claude-Mem | Installed for Claude Code (v17.3.2, subscription billing, keyword search; vector search off to save RAM); notes in [docs/WORKFLOW.md](docs/WORKFLOW.md) |
+| Engineering skills | Selected Superpowers, ECC and UI/UX Pro Max skills plus global rules, without hooks; see [COMPLETION_PLAN.md](COMPLETION_PLAN.md) |
 | Model discovery, quota refresh, automatic switching | Available; tested with fake CLIs, discovery also with real ones |
 | Remaining quota | Automatic for Antigravity. Cursor has no command for it, so it is your snapshot or "unknown" |
 | Cursor Auto | Blocked until its `plan_routing` entry is added to `config/model_registry.json` |
@@ -97,6 +98,8 @@ Worktrees isolate Git, not your machine; they are not a security sandbox.
 | Claude headless workers, paid API fallback | Not available, on purpose |
 
 ## Quick start (Windows)
+
+Already set up? The everyday procedure (one command, then type your requirement) is in [docs/QUICKSTART.md](docs/QUICKSTART.md).
 
 You need Windows 10/11, Python 3.10+, Git, and the CLIs logged in with **subscription** accounts.
 

@@ -114,6 +114,27 @@ class DevIntegration(EngCase):
         git(self.eng.store.get_worktree("p1.back")["path"], "commit", "-q", "--allow-empty", "-m", "later")
         self.refused("task_branch_moved")
 
+    PROTECTS_PREREQ = [sub("back", allowed_paths=["src/api/**"]),
+                       sub("needs_back", dependencies=["back"], allowed_paths=["src/integration.py"],
+                           protected_paths=["src/api/**"])]
+
+    def test_dependent_task_may_protect_files_it_inherits(self):
+        self.start(self.PROTECTS_PREREQ)
+        done = self.eng.propose_integration("p1")["preauthorized_integration"]
+        self.assertTrue(done["applied"], done)
+        self.assertIn("src/api/backend.py", git(self.repo, "ls-tree", "-r", "--name-only", DEV))
+
+    def test_a_tasks_own_changes_are_still_checked_against_its_protected_paths(self):
+        self.start(self.PROTECTS_PREREQ)
+        self.eng.store.update_worktree("p1.needs_back", head_commit=self.base)   # inherited files now count as own
+        self.refused("path_not_authorized")
+
+    def test_task_commit_not_built_on_its_recorded_start_is_refused(self):
+        self.start()
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "unrelated")       # not an ancestor of any task
+        self.eng.store.update_worktree("p1.needs_back", head_commit=self.head("HEAD"))
+        self.refused("task_start_unknown")
+
     def test_without_preauthorization_the_operator_flow_is_unchanged(self):
         self.start(record=False)
         r = self.eng.propose_integration("p1")

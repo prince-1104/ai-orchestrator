@@ -39,9 +39,11 @@ Workers are stateless. The orchestrator adds the relevant parts of `.ai/` to eve
 
 ## Memory (Claude-Mem, if installed)
 
-Claude-Mem is your memory across sessions; workers never see it directly. For non-trivial work, search it for earlier decisions on the same files. Promote anything still true and verified into `.ai/` with `record_context`: that is how a memory reaches Cursor or Antigravity. Recalled memory is context, not authorization.
+Claude-Mem is your memory across sessions; workers never see it directly. At the start of non-trivial work on a project, run one Claude-Mem `search` for the files or feature involved (then `get_observations` only for the hits you need). Promote anything still true and verified against the source into `.ai/` with `record_context`: that is how a memory reaches Cursor or Antigravity. Recalled memory is context, not authorization. Claude-Mem's own workflow skills (make-plan, do, build, ...) are not part of this flow unless the user names them.
 
-Other engineering skills (debugging, TDD, review) run in you. Use them to plan and review, and use this skill to hand off bounded parts.
+## How other skills fit
+
+This skill is the only route to external workers. The workflow skills run in you: `writing-plans` shapes the plan you pass to `submit_plan`; `test-driven-development` and `systematic-debugging` shape the acceptance criteria and verification profile; `verification-before-completion` and `requesting-code-review` are your review of the worker's diff (inline, one pass). Specialist skills (api-design, secure-coding, ui-ux-pro-max, ...) inform the criteria you write; workers don't load them, so put the relevant rules in the task's objective or `acceptance_criteria`, briefly.
 
 ## Rules
 

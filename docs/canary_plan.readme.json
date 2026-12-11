@@ -1,0 +1,25 @@
+{
+  "plan_id": "readme-1",
+  "workspace": "C:\\Users\\hp\\canary-repo-4f5",
+  "subtasks": [
+    {
+      "subtask_id": "readme",
+      "objective": "Create README.md for this repository: one-sentence purpose, the public functions in scheduling/intervals.py (merge_intervals, total_booked) with one usage example each, and how to run the tests (python -m unittest discover -s tests -t .). Under 40 lines. Change no other file.",
+      "task_type": "documentation",
+      "complexity": "moderate",
+      "risk_level": "low",
+      "execution_mode": "implementation",
+      "allowed_paths": ["README.md"],
+      "relevant_files": ["scheduling/intervals.py"],
+      "expected_artifacts": ["README.md"],
+      "acceptance_criteria": [
+        "README.md exists, is under 40 lines and names merge_intervals and total_booked",
+        "examples match the real function signatures in scheduling/intervals.py",
+        "python -m unittest discover -s tests -t . still passes"
+      ],
+      "verification_profile": "canary-unit",
+      "preferred_provider": "antigravity",
+      "max_duration_s": 300
+    }
+  ]
+}
